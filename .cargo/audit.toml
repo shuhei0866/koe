@@ -2,14 +2,12 @@
 
 [advisories]
 # zbus 5 系の内部クレート（zvariant・zbus_names・zvariant_derive）が、zbus 6 に統合されて
-# unmaintained になった（2026-10-16）。移行先は zbus 6 だが、Cargo.lock にはまだ zbus 5 が
-# 残っていて、引いているのは次の3つ。3つとも zbus 6 に移ったら、ここを消す（2026-11-30 時点）。
+# unmaintained になった（2026-10-16）。koe 本体と ashpd は zbus 6 に移ったが、Cargo.lock にはまだ
+# zbus 5 が残っていて、引いているのは次の2つ。2つとも zbus 6 に移ったら、ここを消す（2026-12-10 時点）。
 #   - ksni: 最新の 0.3.8 も zbus 5 のまま。zbus 6 への移植
 #     https://github.com/iovxw/ksni/pull/48 は未マージ（レビューの記録なし）で、移行の律速。
 #   - secret-service: 6.0.0 は zbus 6 に対応済みだが、feature 名が変わっており（koe の指定
 #     `rt-tokio-crypto-rust` が無い）、Dependabot では上げられない。上げるなら koe 側で手で直す。
-#   - koe 本体: src/dbus.rs が zbus 5 を使う。zbus 6 に上げるのは koe 側の作業。
-#     ashpd は 0.14.3 で zbus 6 に移行済み（#141）で、src/portal.rs は ashpd 経由で zbus 6 を使う。
 # 脆弱性ではなく保守終了の通知で、cargo audit は通知だけでは失敗しない（audit.yml は --deny を
 # 付けていない）。ignore は出力を静かに保つためのもので、外しても CI は赤くならない。
 ignore = [
