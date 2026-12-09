@@ -154,6 +154,10 @@ impl DbusEmitter {
     pub async fn new(requests: Option<std::sync::mpsc::Sender<IpcEnvelope>>) -> zbus::Result<Self> {
         let connection = connection::Builder::session()
             .name("com.github.koe.Daemon")
+            // zbus lets later callers take the name over by default. Keep it, so
+            // GNOME Shell's StopMeeting and SetFocusedApp always reach this daemon.
+            .allow_name_replacements(false)
+            .replace_existing_names(false)
             .serve_at(
                 "/com/github/koe/Daemon",
                 KoeDaemon {
@@ -497,5 +501,37 @@ mod tests {
             .expect("DbusEmitter::new failed");
         emitter.emit_state_changed("Recording").await;
         emitter.emit_audio_level(0.42).await;
+    }
+
+    /// Another connection must not be able to take the name over, even when it
+    /// asks to replace the current owner. Needs a session bus, so ignored.
+    #[tokio::test]
+    #[ignore]
+    async fn test_dbus_name_is_not_replaceable() {
+        let _emitter = DbusEmitter::new(None)
+            .await
+            .expect("DbusEmitter::new failed");
+
+        let other = zbus::Connection::session()
+            .await
+            .expect("connecting to the session bus");
+        let taken = other
+            .request_name_with_flags(
+                "com.github.koe.Daemon",
+                zbus::fdo::RequestNameFlags::REPLACE_EXISTING
+                    | zbus::fdo::RequestNameFlags::DO_NOT_QUEUE,
+            )
+            .await;
+        assert!(
+            matches!(taken, Err(zbus::Error::NameTaken)),
+            "name was handed over: {taken:?}"
+        );
+
+        let second = DbusEmitter::new(None).await;
+        assert!(
+            matches!(second, Err(zbus::Error::NameTaken)),
+            "second emitter took the name: {:?}",
+            second.err()
+        );
     }
 }
