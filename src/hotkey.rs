@@ -11,6 +11,9 @@ pub enum HotkeyEvent {
     RecordStop,
 }
 
+/// X11 keycode of the Menu key (evdev KEY_COMPOSE 127 + 8).
+const MENU_X11_KEYCODE: u32 = 135;
+
 /// Parse a key name string into an rdev Key.
 pub fn parse_key(key_name: &str) -> Result<Key> {
     let key = match key_name {
@@ -37,6 +40,9 @@ pub fn parse_key(key_name: &str) -> Result<Key> {
         "Pause" => Key::Pause,
         "ScrollLock" => Key::ScrollLock,
         "PrintScreen" => Key::PrintScreen,
+        // rdev has no Menu variant; on X11 it reports unmapped keys as
+        // Unknown(<X keycode>), and the Menu key is keycode 135.
+        "Menu" => Key::Unknown(MENU_X11_KEYCODE),
         _ => anyhow::bail!("Unknown key name: {}", key_name),
     };
     Ok(key)
@@ -109,4 +115,19 @@ pub fn start_hotkey_listener(
     });
 
     Ok(rx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_menu_key_as_x11_keycode() {
+        assert_eq!(parse_key("Menu").unwrap(), Key::Unknown(135));
+    }
+
+    #[test]
+    fn rejects_unknown_key_name() {
+        assert!(parse_key("NotAKey").is_err());
+    }
 }
