@@ -152,8 +152,8 @@ impl DbusEmitter {
     /// `requests` lets D-Bus methods such as `StopMeeting` reach the daemon
     /// event loop; with `None` they fail instead.
     pub async fn new(requests: Option<std::sync::mpsc::Sender<IpcEnvelope>>) -> zbus::Result<Self> {
-        let connection = connection::Builder::session()?
-            .name("com.github.koe.Daemon")?
+        let connection = connection::Builder::session()
+            .name("com.github.koe.Daemon")
             .serve_at(
                 "/com/github/koe/Daemon",
                 KoeDaemon {
@@ -162,7 +162,7 @@ impl DbusEmitter {
                     focused_app: None,
                     requests,
                 },
-            )?
+            )
             .build()
             .await?;
         Ok(Self { connection })
@@ -230,7 +230,7 @@ impl DbusEmitter {
                             "Koe — ChatGPT",
                             body,
                             Vec::<String>::new(),
-                            std::collections::HashMap::<String, zbus::zvariant::Value>::new(),
+                            std::collections::HashMap::<String, zbus::Variant>::new(),
                             -1i32,
                         ),
                     )
@@ -282,7 +282,7 @@ impl DbusEmitter {
                             "Koe — 会議を検出しました",
                             body,
                             actions,
-                            std::collections::HashMap::<String, zbus::zvariant::Value>::new(),
+                            std::collections::HashMap::<String, zbus::Variant>::new(),
                             30_000i32,
                         ),
                     )
@@ -359,7 +359,7 @@ impl DbusEmitter {
                             "Koe — 会議の録音を開始しました",
                             body,
                             Vec::<String>::new(),
-                            std::collections::HashMap::<String, zbus::zvariant::Value>::new(),
+                            std::collections::HashMap::<String, zbus::Variant>::new(),
                             5_000i32,
                         ),
                     )
@@ -397,7 +397,7 @@ impl DbusEmitter {
                             "Koe — 会議の文字起こしを保存しました",
                             body,
                             Vec::<String>::new(),
-                            std::collections::HashMap::<String, zbus::zvariant::Value>::new(),
+                            std::collections::HashMap::<String, zbus::Variant>::new(),
                             -1i32,
                         ),
                     )
@@ -434,7 +434,7 @@ impl DbusEmitter {
                             "Koe — 会議録音が中断されました",
                             body,
                             Vec::<String>::new(),
-                            std::collections::HashMap::<String, zbus::zvariant::Value>::new(),
+                            std::collections::HashMap::<String, zbus::Variant>::new(),
                             -1i32,
                         ),
                     )

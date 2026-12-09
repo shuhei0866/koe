@@ -1,7 +1,5 @@
 //! Consent-based GNOME Wayland input; no raw-device or compositor bypasses.
 use anyhow::{Context, Result};
-// ashpd 0.14 is built on zbus 6 while the rest of Koe still uses zbus 5.
-// Everything in this module talks to the portal, so use ashpd's zbus here.
 use ashpd::desktop::{
     clipboard::{Clipboard, RequestClipboardOptions, SetSelectionOptions},
     global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut},
@@ -11,7 +9,6 @@ use ashpd::desktop::{
     },
     CreateSessionOptions, PersistMode, ResponseError, Session,
 };
-use ashpd::zbus;
 use futures_util::StreamExt;
 use std::{
     collections::HashMap,
