@@ -88,7 +88,7 @@ subtle = { version = "2", optional = true }
 sha2 = { version = "0.11", optional = true }
 jsonwebtoken = { version = "12", optional = true, default-features = false, features = ["aws_lc_rs"] }
 eventsource-stream = "0.2"
-secret-service = { version = "5", features = ["rt-tokio-crypto-rust"] }
+secret-service = { version = "6", default-features = false, features = ["rt-tokio", "crypto-rust"] }
 
 # .deb packaging (cargo deb). Built and attached to releases by .github/workflows/release.yml.
 [package.metadata.deb]
