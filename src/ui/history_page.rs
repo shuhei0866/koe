@@ -233,8 +233,10 @@ fn refresh_list(
         Some(search_text.trim().to_string())
     };
 
-    let from_dt = parse_date_str(from_str, false);
-    let to_dt = parse_date_str(to_str, true);
+    // The rows show local time, so the days typed into the filter are local days too.
+    let tz = jiff::tz::TimeZone::system();
+    let from_dt = crate::timefmt::day_bound(from_str, false, &tz);
+    let to_dt = crate::timefmt::day_bound(to_str, true, &tz);
 
     let query = SearchQuery {
         text: text_filter,
@@ -257,7 +259,7 @@ fn refresh_list(
     for entry in results {
         let id = entry.id.clone();
         let processed_text = entry.processed_text.clone();
-        let timestamp_str = entry.timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string();
+        let timestamp_str = crate::timefmt::display(entry.timestamp, &tz);
 
         let preview = truncate_str(&processed_text, 80).to_string();
 
@@ -303,26 +305,6 @@ fn refresh_list(
         row.add_suffix(&delete_btn);
         list_box.append(&row);
     }
-}
-
-/// Parse a "YYYY-MM-DD" string into a UTC DateTime, returning None if empty or invalid.
-/// When `end_of_day` is true, the time is set to 23:59:59 so that the entire day is included
-/// (used for "to" date filters).
-fn parse_date_str(s: &str, end_of_day: bool) -> Option<jiff::Timestamp> {
-    let trimmed = s.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let date = jiff::civil::Date::strptime("%Y-%m-%d", trimmed).ok()?;
-    let datetime = if end_of_day {
-        date.at(23, 59, 59, 0)
-    } else {
-        date.at(0, 0, 0, 0)
-    };
-    datetime
-        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-        .ok()
-        .map(|zoned| zoned.timestamp())
 }
 
 /// Truncate a string to at most `max` bytes, respecting char boundaries.
@@ -484,52 +466,4 @@ fn show_clear_confirmation(
     });
 
     dialog.present();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn seconds(timestamp: Option<jiff::Timestamp>) -> Option<i64> {
-        timestamp.map(|t| t.as_second())
-    }
-
-    #[test]
-    fn test_parse_date_str_reads_a_day_in_utc() {
-        assert_eq!(
-            seconds(parse_date_str("2026-12-16", false)),
-            Some(1_797_379_200)
-        );
-        assert_eq!(
-            seconds(parse_date_str("2026-12-16", true)),
-            Some(1_797_465_599)
-        );
-        assert_eq!(
-            seconds(parse_date_str("  2026-12-16\t", false)),
-            Some(1_797_379_200)
-        );
-    }
-
-    #[test]
-    fn test_parse_date_str_accepts_unpadded_month_and_day() {
-        assert_eq!(
-            seconds(parse_date_str("2026-1-5", false)),
-            Some(1_767_571_200)
-        );
-    }
-
-    #[test]
-    fn test_parse_date_str_rejects_empty_and_invalid_input() {
-        for input in [
-            "",
-            "   ",
-            "2026-02-30",
-            "2026-13-01",
-            "2026/12/16",
-            "2026-12-16 10:00",
-            "tomorrow",
-        ] {
-            assert_eq!(parse_date_str(input, false), None, "input {input:?}");
-        }
-    }
 }
