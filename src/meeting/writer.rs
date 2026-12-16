@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use chrono::{DateTime, Local};
+use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -37,8 +37,8 @@ pub struct MeetingSegment {
 pub struct MeetingMeta {
     pub schema: String,
     pub id: String,
-    pub started_at: DateTime<Local>,
-    pub ended_at: DateTime<Local>,
+    pub started_at: ZonedDateTime,
+    pub ended_at: ZonedDateTime,
     pub duration_sec: u64,
     pub source_app: String,
     pub title: String,
@@ -103,10 +103,10 @@ pub fn format_timestamp(sec: f64) -> String {
 }
 
 /// Build the meeting ID and Markdown filename from start time and slug.
-pub fn build_meeting_id_and_filename(started_at: &DateTime<Local>, slug: &str) -> (String, String) {
+pub fn build_meeting_id_and_filename(started_at: &ZonedDateTime, slug: &str) -> (String, String) {
     let safe_slug = sanitize_slug(slug);
-    let id = format!("{}_{}", started_at.format("%Y-%m-%dT%H%M%S"), safe_slug);
-    let filename = format!("{}_{}.md", started_at.format("%Y-%m-%d_%H%M"), safe_slug);
+    let id = format!("{}_{}", started_at.strftime("%Y-%m-%dT%H%M%S"), safe_slug);
+    let filename = format!("{}_{}.md", started_at.strftime("%Y-%m-%d_%H%M"), safe_slug);
     (id, filename)
 }
 
@@ -175,8 +175,14 @@ pub fn render_markdown(meta: &MeetingMeta, segments: &[MeetingSegment]) -> Strin
     out.push_str("---\n");
     out.push_str(&format!("schema: {}\n", meta.schema));
     out.push_str(&format!("id: {}\n", yaml_quote(&meta.id)));
-    out.push_str(&format!("started_at: {}\n", meta.started_at.to_rfc3339()));
-    out.push_str(&format!("ended_at: {}\n", meta.ended_at.to_rfc3339()));
+    out.push_str(&format!(
+        "started_at: {}\n",
+        crate::timefmt::rfc3339(&meta.started_at)
+    ));
+    out.push_str(&format!(
+        "ended_at: {}\n",
+        crate::timefmt::rfc3339(&meta.ended_at)
+    ));
     out.push_str(&format!("duration_sec: {}\n", meta.duration_sec));
     out.push_str(&format!("source_app: {}\n", yaml_quote(&meta.source_app)));
     out.push_str(&format!("title: {}\n", yaml_quote(&meta.title)));
@@ -379,7 +385,7 @@ pub fn latest_meeting(output_dir: &Path) -> Result<Option<MeetingSummary>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use jiff::{civil, tz::TimeZone};
 
     #[test]
     fn test_sanitize_slug() {
@@ -426,9 +432,19 @@ mod tests {
         let logs_dir = tmp.join("logs");
         let out_dir = tmp.join("meetings");
 
-        let started = Local.with_ymd_and_hms(2026, 11, 29, 14, 0, 12).unwrap();
-        let ended = Local.with_ymd_and_hms(2026, 11, 29, 14, 10, 12).unwrap();
+        // A fixed +09:00 zone keeps the expected text independent of the machine's zone.
+        let zone = TimeZone::fixed(jiff::tz::offset(9));
+        let started = civil::date(2026, 11, 29)
+            .at(14, 0, 12, 0)
+            .to_zoned_datetime(zone.clone())
+            .unwrap();
+        let ended = civil::date(2026, 11, 29)
+            .at(14, 10, 12, 0)
+            .to_zoned_datetime(zone)
+            .unwrap();
         let (id, filename) = build_meeting_id_and_filename(&started, "google-chrome");
+        assert_eq!(id, "2026-11-29T140012_google-chrome");
+        assert_eq!(filename, "2026-11-29_1400_google-chrome.md");
         let log_path = logs_dir.join(format!("{}.jsonl", id));
 
         let seg1 = MeetingSegment {
@@ -469,6 +485,8 @@ mod tests {
         };
         let md = render_markdown(&meta, &loaded);
         assert!(md.contains("schema: koe.meeting.v1"));
+        assert!(md.contains("\nstarted_at: 2026-11-29T14:00:12+09:00\n"));
+        assert!(md.contains("\nended_at: 2026-11-29T14:10:12+09:00\n"));
         assert!(md.contains("- [00:14] **自分**: Rustで書く"));
         assert!(md.contains("- [00:28] **相手**: 了解です"));
 
@@ -481,6 +499,7 @@ mod tests {
         let listed = list_meetings(&out_dir, Some(10)).unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, id);
+        assert_eq!(listed[0].started_at, "2026-11-29T14:00:12+09:00");
         assert_eq!(listed[0].title, "Koe: 設計レビュー");
         assert_eq!(listed[0].segment_count, 2);
 

@@ -257,7 +257,7 @@ fn refresh_list(
     for entry in results {
         let id = entry.id.clone();
         let processed_text = entry.processed_text.clone();
-        let timestamp_str = entry.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+        let timestamp_str = entry.timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string();
 
         let preview = truncate_str(&processed_text, 80).to_string();
 
@@ -308,21 +308,21 @@ fn refresh_list(
 /// Parse a "YYYY-MM-DD" string into a UTC DateTime, returning None if empty or invalid.
 /// When `end_of_day` is true, the time is set to 23:59:59 so that the entire day is included
 /// (used for "to" date filters).
-fn parse_date_str(s: &str, end_of_day: bool) -> Option<chrono::DateTime<chrono::Utc>> {
+fn parse_date_str(s: &str, end_of_day: bool) -> Option<jiff::Timestamp> {
     let trimmed = s.trim();
     if trimmed.is_empty() {
         return None;
     }
-    chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
+    let date = jiff::civil::Date::strptime("%Y-%m-%d", trimmed).ok()?;
+    let datetime = if end_of_day {
+        date.at(23, 59, 59, 0)
+    } else {
+        date.at(0, 0, 0, 0)
+    };
+    datetime
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .ok()
-        .and_then(|d| {
-            if end_of_day {
-                d.and_hms_opt(23, 59, 59)
-            } else {
-                d.and_hms_opt(0, 0, 0)
-            }
-        })
-        .map(|dt| chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(dt, chrono::Utc))
+        .map(|zoned| zoned.timestamp())
 }
 
 /// Truncate a string to at most `max` bytes, respecting char boundaries.
@@ -484,4 +484,52 @@ fn show_clear_confirmation(
     });
 
     dialog.present();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seconds(timestamp: Option<jiff::Timestamp>) -> Option<i64> {
+        timestamp.map(|t| t.as_second())
+    }
+
+    #[test]
+    fn test_parse_date_str_reads_a_day_in_utc() {
+        assert_eq!(
+            seconds(parse_date_str("2026-12-16", false)),
+            Some(1_797_379_200)
+        );
+        assert_eq!(
+            seconds(parse_date_str("2026-12-16", true)),
+            Some(1_797_465_599)
+        );
+        assert_eq!(
+            seconds(parse_date_str("  2026-12-16\t", false)),
+            Some(1_797_379_200)
+        );
+    }
+
+    #[test]
+    fn test_parse_date_str_accepts_unpadded_month_and_day() {
+        assert_eq!(
+            seconds(parse_date_str("2026-1-5", false)),
+            Some(1_767_571_200)
+        );
+    }
+
+    #[test]
+    fn test_parse_date_str_rejects_empty_and_invalid_input() {
+        for input in [
+            "",
+            "   ",
+            "2026-02-30",
+            "2026-13-01",
+            "2026/12/16",
+            "2026-12-16 10:00",
+            "tomorrow",
+        ] {
+            assert_eq!(parse_date_str(input, false), None, "input {input:?}");
+        }
+    }
 }

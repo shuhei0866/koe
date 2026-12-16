@@ -3,7 +3,7 @@ pub mod recorder;
 pub mod writer;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Local};
+use jiff::ZonedDateTime;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -44,7 +44,7 @@ pub struct MeetingSession {
     pub filename: String,
     pub title: String,
     pub source_app: String,
-    pub started_at: DateTime<Local>,
+    pub started_at: ZonedDateTime,
     pub output_dir: PathBuf,
     pub raw_log_path: PathBuf,
     pub language: String,
@@ -75,9 +75,9 @@ impl MeetingSession {
     }
 
     pub fn info(&self) -> ActiveMeetingInfo {
-        let elapsed = Local::now()
-            .signed_duration_since(self.started_at)
-            .num_seconds()
+        let elapsed = ZonedDateTime::now()
+            .duration_since(&self.started_at)
+            .as_secs()
             .max(0) as u64;
         ActiveMeetingInfo {
             id: self.id.clone(),
@@ -97,7 +97,7 @@ impl MeetingSession {
         title: Option<String>,
         source_app: Option<String>,
     ) -> Result<Self> {
-        let started_at = Local::now();
+        let started_at = ZonedDateTime::now();
         let source_app = source_app
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
@@ -105,7 +105,9 @@ impl MeetingSession {
         let title = title
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| format!("{} ({})", started_at.format("%Y-%m-%d %H:%M"), source_app));
+            .unwrap_or_else(|| {
+                format!("{} ({})", started_at.strftime("%Y-%m-%d %H:%M"), source_app)
+            });
 
         let slug_source = if source_app == "manual" {
             title.as_str()
@@ -263,11 +265,8 @@ impl MeetingSession {
 
     /// Stop capture, drain queued audio chunks, and write the final Markdown file.
     pub async fn stop(mut self) -> Result<MeetingResult> {
-        let ended_at = Local::now();
-        let duration_sec = ended_at
-            .signed_duration_since(self.started_at)
-            .num_seconds()
-            .max(0) as u64;
+        let ended_at = ZonedDateTime::now();
+        let duration_sec = ended_at.duration_since(&self.started_at).as_secs().max(0) as u64;
 
         let had_capture_error = self
             .capture_error
@@ -426,7 +425,7 @@ mod tests {
         drop(chunk_tx);
 
         let recognizer: Arc<dyn SpeechRecognizer> = Arc::new(StubRecognizer);
-        let started = Local::now();
+        let started = ZonedDateTime::now();
         let (id, filename) = writer::build_meeting_id_and_filename(&started, "google-chrome");
         let raw_log_path = logs_dir.join(format!("{}.jsonl", id));
 
@@ -453,7 +452,7 @@ mod tests {
             schema: writer::MEETING_SCHEMA.to_string(),
             id: id.clone(),
             started_at: started,
-            ended_at: Local::now(),
+            ended_at: ZonedDateTime::now(),
             duration_sec: 30,
             source_app: "google-chrome".to_string(),
             title: "テスト会議".to_string(),

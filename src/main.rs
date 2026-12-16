@@ -16,6 +16,7 @@ mod memory;
 mod portal;
 mod recognition;
 mod sound;
+mod timefmt;
 #[cfg(feature = "gui")]
 mod ui;
 mod vad;
