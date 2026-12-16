@@ -63,9 +63,11 @@ impl TokenResponse {
             expires_at: super::now().saturating_add(self.expires_in),
             earliest_refresh_at: self.earliest_refresh_at.as_ref().and_then(|value| {
                 value.as_i64().or_else(|| {
-                    chrono::DateTime::parse_from_rfc3339(value.as_str()?)
+                    value
+                        .as_str()?
+                        .parse::<jiff::Timestamp>()
                         .ok()
-                        .map(|t| t.timestamp())
+                        .map(|t| t.as_second())
                 })
             }),
         })

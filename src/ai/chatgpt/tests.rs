@@ -749,3 +749,29 @@ async fn isolated_keyring_and_transcript_pipeline() {
     assert_eq!(form["token"], "new-refresh");
     assert_eq!(form["token_type_hint"], "refresh_token");
 }
+
+#[test]
+fn earliest_refresh_at_reads_unix_seconds_and_rfc3339() {
+    let earliest = |value: Value| {
+        let response: super::api::TokenResponse = serde_json::from_value(json!({
+            "access_token": "access",
+            "refresh_token": "refresh",
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "scope": "openid",
+            "earliest_refresh_at": value,
+        }))
+        .unwrap();
+        response.into_tokens(None).unwrap().earliest_refresh_at
+    };
+
+    assert_eq!(earliest(json!(1_765_888_496)), Some(1_765_888_496));
+    assert_eq!(earliest(json!("2025-12-16T12:34:56Z")), Some(1_765_888_496));
+    // The offset is applied and the fraction is cut off.
+    assert_eq!(
+        earliest(json!("2025-12-16T21:34:56.789+09:00")),
+        Some(1_765_888_496)
+    );
+    assert_eq!(earliest(json!("tomorrow")), None);
+    assert_eq!(earliest(Value::Null), None);
+}

@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,8 @@ pub struct HistoryEntry {
     /// UUID v4 identifier.
     pub id: String,
     /// When the transcription was recorded.
-    pub timestamp: DateTime<Utc>,
+    #[serde(with = "crate::timefmt::utc_z")]
+    pub timestamp: Timestamp,
     /// Raw text from the speech recognizer.
     pub raw_text: String,
     /// Post-processed text (may be identical to raw_text if no AI processing).
@@ -23,9 +24,9 @@ pub struct SearchQuery {
     /// Case-insensitive partial match applied to both raw_text and processed_text.
     pub text: Option<String>,
     /// Only entries at or after this timestamp.
-    pub from: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
     /// Only entries at or before this timestamp.
-    pub to: Option<DateTime<Utc>>,
+    pub to: Option<Timestamp>,
 }
 
 /// Manages persisted transcription history in a JSONL file.
@@ -107,7 +108,7 @@ impl History {
 
         let entry = HistoryEntry {
             id: uuid::Uuid::new_v4().to_string(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             raw_text: raw_text.into(),
             processed_text: processed_text.into(),
         };
@@ -218,7 +219,7 @@ impl History {
         for entry in &self.entries {
             wtr.write_record([
                 entry.id.as_str(),
-                &entry.timestamp.to_rfc3339(),
+                &crate::timefmt::rfc3339_utc(entry.timestamp),
                 entry.raw_text.as_str(),
                 entry.processed_text.as_str(),
             ])
@@ -237,7 +238,10 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+
+    fn ts(s: &str) -> Timestamp {
+        s.parse().unwrap()
+    }
 
     /// Create a unique, clean temp directory for test isolation.
     fn test_dir(name: &str) -> PathBuf {
@@ -549,9 +553,9 @@ mod tests {
         let mut h = History::load(&dir, 100, u64::MAX).unwrap();
 
         // Inject entries with explicit timestamps.
-        let t1 = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
-        let t2 = Utc.with_ymd_and_hms(2024, 6, 1, 0, 0, 0).unwrap();
-        let t3 = Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap();
+        let t1 = ts("2024-01-01T00:00:00Z");
+        let t2 = ts("2024-06-01T00:00:00Z");
+        let t3 = ts("2025-01-01T00:00:00Z");
 
         h.entries.push(HistoryEntry {
             id: uuid::Uuid::new_v4().to_string(),
@@ -572,7 +576,7 @@ mod tests {
             processed_text: "jan 2025".into(),
         });
 
-        let cutoff = Utc.with_ymd_and_hms(2024, 3, 1, 0, 0, 0).unwrap();
+        let cutoff = ts("2024-03-01T00:00:00Z");
         let results = h.search(&SearchQuery {
             from: Some(cutoff),
             ..Default::default()
@@ -590,8 +594,8 @@ mod tests {
         let dir = test_dir("search_date_to");
         let mut h = History::load(&dir, 100, u64::MAX).unwrap();
 
-        let t1 = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
-        let t2 = Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap();
+        let t1 = ts("2024-01-01T00:00:00Z");
+        let t2 = ts("2025-01-01T00:00:00Z");
 
         h.entries.push(HistoryEntry {
             id: uuid::Uuid::new_v4().to_string(),
@@ -606,7 +610,7 @@ mod tests {
             processed_text: "new".into(),
         });
 
-        let cutoff = Utc.with_ymd_and_hms(2024, 6, 1, 0, 0, 0).unwrap();
+        let cutoff = ts("2024-06-01T00:00:00Z");
         let results = h.search(&SearchQuery {
             to: Some(cutoff),
             ..Default::default()
@@ -625,15 +629,15 @@ mod tests {
         for year in [2023u32, 2024, 2025] {
             h.entries.push(HistoryEntry {
                 id: uuid::Uuid::new_v4().to_string(),
-                timestamp: Utc.with_ymd_and_hms(year as i32, 6, 1, 0, 0, 0).unwrap(),
+                timestamp: ts(&format!("{year}-06-01T00:00:00Z")),
                 raw_text: format!("year {}", year),
                 processed_text: format!("year {}", year),
             });
         }
 
         let results = h.search(&SearchQuery {
-            from: Some(Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap()),
-            to: Some(Utc.with_ymd_and_hms(2024, 12, 31, 0, 0, 0).unwrap()),
+            from: Some(ts("2024-01-01T00:00:00Z")),
+            to: Some(ts("2024-12-31T00:00:00Z")),
             ..Default::default()
         });
         assert_eq!(results.len(), 1);
@@ -647,8 +651,8 @@ mod tests {
         let dir = test_dir("search_combined");
         let mut h = History::load(&dir, 100, u64::MAX).unwrap();
 
-        let t1 = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
-        let t2 = Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap();
+        let t1 = ts("2024-01-01T00:00:00Z");
+        let t2 = ts("2025-01-01T00:00:00Z");
 
         h.entries.push(HistoryEntry {
             id: uuid::Uuid::new_v4().to_string(),
@@ -671,7 +675,7 @@ mod tests {
 
         let results = h.search(&SearchQuery {
             text: Some("rust".to_string()),
-            from: Some(Utc.with_ymd_and_hms(2024, 6, 1, 0, 0, 0).unwrap()),
+            from: Some(ts("2024-06-01T00:00:00Z")),
             ..Default::default()
         });
         assert_eq!(results.len(), 1);
@@ -691,7 +695,7 @@ mod tests {
 
         let valid = HistoryEntry {
             id: uuid::Uuid::new_v4().to_string(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             raw_text: "valid".into(),
             processed_text: "valid".into(),
         };
@@ -713,7 +717,7 @@ mod tests {
 
         let valid = HistoryEntry {
             id: uuid::Uuid::new_v4().to_string(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             raw_text: "good line".into(),
             processed_text: "good line".into(),
         };
@@ -728,8 +732,64 @@ mod tests {
     }
 
     // -------------------------------------------------------------------------
+    // Files written by the chrono-based versions
+    // -------------------------------------------------------------------------
+
+    #[test]
+    fn test_load_reads_chrono_written_lines_and_rewrites_them_unchanged() {
+        let dir = test_dir("chrono_compat");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Timestamps exactly as the chrono-based versions wrote them: UTC with `Z` and a
+        // fractional second of 0, 3, 6 or 9 digits. A line that fails to load is dropped
+        // for good by the next full rewrite, so every spelling must be read back.
+        let lines = [
+            r#"{"id":"a","timestamp":"2026-12-16T12:34:56Z","raw_text":"zero","processed_text":"Zero"}"#,
+            r#"{"id":"b","timestamp":"2026-12-16T12:34:56.500Z","raw_text":"millis","processed_text":"Millis"}"#,
+            r#"{"id":"c","timestamp":"2026-12-16T12:34:56.000500Z","raw_text":"micros","processed_text":"Micros"}"#,
+            r#"{"id":"d","timestamp":"2026-12-16T12:34:56.789012345Z","raw_text":"nanos","processed_text":"Nanos"}"#,
+        ];
+        let content = format!("{}\n", lines.join("\n"));
+        std::fs::write(dir.join("history.jsonl"), &content).unwrap();
+
+        let h = History::load(&dir, 100, u64::MAX).unwrap();
+        assert_eq!(h.entries.len(), 4);
+        assert_eq!(h.entries[1].timestamp, ts("2026-12-16T12:34:56.5Z"));
+        assert_eq!(h.entries[3].timestamp, ts("2026-12-16T12:34:56.789012345Z"));
+
+        h.save().unwrap();
+        let rewritten = std::fs::read_to_string(dir.join("history.jsonl")).unwrap();
+        assert_eq!(rewritten, content);
+
+        cleanup(&dir);
+    }
+
+    // -------------------------------------------------------------------------
     // export_csv
     // -------------------------------------------------------------------------
+
+    #[test]
+    fn test_export_csv_timestamp_is_rfc3339_with_numeric_offset() {
+        let dir = test_dir("export_csv_timestamp");
+        let mut h = History::load(&dir, 100, u64::MAX).unwrap();
+        h.entries.push(HistoryEntry {
+            id: "id-1".into(),
+            timestamp: ts("2026-12-16T12:34:56.5Z"),
+            raw_text: "raw".into(),
+            processed_text: "processed".into(),
+        });
+
+        let mut buf = Vec::new();
+        h.export_csv(&mut buf).unwrap();
+        let csv_str = String::from_utf8(buf).unwrap();
+
+        assert_eq!(
+            csv_str.lines().nth(1),
+            Some("id-1,2026-12-16T12:34:56.500+00:00,raw,processed")
+        );
+
+        cleanup(&dir);
+    }
 
     #[test]
     fn test_export_csv_header_and_rows() {
@@ -808,6 +868,31 @@ mod tests {
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].raw_text, "raw");
         assert_eq!(parsed[0].processed_text, "processed");
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn test_export_json_timestamp_is_utc_with_z_and_0_3_6_or_9_digits() {
+        let dir = test_dir("export_json_timestamp");
+        let mut h = History::load(&dir, 100, u64::MAX).unwrap();
+        for (id, timestamp) in [
+            ("a", "2026-12-16T12:34:56Z"),
+            ("b", "2026-12-16T12:34:56.12Z"),
+            ("c", "2026-12-16T12:34:56.0005Z"),
+        ] {
+            h.entries.push(HistoryEntry {
+                id: id.into(),
+                timestamp: ts(timestamp),
+                raw_text: "raw".into(),
+                processed_text: "processed".into(),
+            });
+        }
+
+        let json = h.export_json().unwrap();
+        assert!(json.contains(r#""timestamp": "2026-12-16T12:34:56Z""#));
+        assert!(json.contains(r#""timestamp": "2026-12-16T12:34:56.120Z""#));
+        assert!(json.contains(r#""timestamp": "2026-12-16T12:34:56.000500Z""#));
 
         cleanup(&dir);
     }
