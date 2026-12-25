@@ -144,9 +144,9 @@ With a ChatGPT plan you need no API key. Choose ChatGPT as the cleanup engine in
 
 Yes. If you installed the .deb, run `systemctl --user enable --now koe`. Download the models before enabling it.
 
-### Why does Koe ask for permission every time it starts?
+### Can I stop the permission dialog from coming back?
 
-Because GNOME grants portal permissions per session. When Koe restarts, it asks for keyboard and clipboard access again.
+Yes. In v0.20.0 and later, tick "Remember this selection" in the dialog that asks for keyboard and clipboard access. Koe then gets its permission back without a dialog after you unlock the screen or restart Koe. If you leave it unticked, Koe asks each time.
 
 ### The key does nothing, or no text appears. What should I do?
 

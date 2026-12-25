@@ -23,6 +23,7 @@ use tokio::{
 use crate::{
     config::{HotkeyMode, WaylandPasteShortcut},
     hotkey::HotkeyEvent,
+    portal_token::TokenStore,
 };
 
 pub const APP_ID: &str = "io.github.shuhei0866.koe";
@@ -44,6 +45,12 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 struct Permanent(String);
+
+/// The portal closed the keyboard session. GNOME does this when the screen
+/// locks and when the user stops remote control from the top bar.
+#[derive(Debug, thiserror::Error)]
+#[error("the portal closed the keyboard session")]
+struct KeyboardClosed;
 
 fn is_permanent(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
@@ -194,12 +201,16 @@ impl PortalKeyboard {
         desktop: RemoteDesktop,
         session: Arc<Session<RemoteDesktop>>,
     ) -> Result<Self> {
+        let store = TokenStore::for_user();
+        let token = store.load();
+        // The portal ignores a token it no longer knows and shows the dialog.
         desktop
             .select_devices(
                 &session,
                 SelectDevicesOptions::default()
                     .set_devices(DeviceType::KEYBOARD)
-                    .set_persist_mode(PersistMode::DoNot),
+                    .set_persist_mode(PersistMode::ExplicitlyRevoked)
+                    .set_restore_token(token.as_deref()),
             )
             .await?
             .response()?;
@@ -207,7 +218,11 @@ impl PortalKeyboard {
         clipboard
             .request(&session, RequestClipboardOptions::default())
             .await?;
-        tracing::info!("Waiting for keyboard-only Wayland input permission");
+        if token.is_some() {
+            tracing::info!("Restoring the remembered Wayland input permission");
+        } else {
+            tracing::info!("Waiting for keyboard-only Wayland input permission");
+        }
         let selected = desktop
             .start(&session, None, StartOptions::default())
             .await?
@@ -215,11 +230,14 @@ impl PortalKeyboard {
         // `PortalKeyboard::new` closes the session on any error. Closing here
         // with `?` would let a failed close replace this permanent refusal
         // with a retryable error and show the dialog again.
-        ensure_keyboard_only_grant(
+        let grant = ensure_keyboard_only_grant(
             selected.devices(),
             !selected.streams().is_empty(),
             selected.is_clipboard_enabled(),
-        )?;
+        );
+        // A token works once, so store the one that came with this grant.
+        store.update(grant.is_ok(), selected.restore_token());
+        grant?;
         tracing::info!("Wayland keyboard input permission granted");
         let text = Arc::new(Mutex::new(String::new()));
         let server_clipboard = clipboard.clone();
@@ -300,21 +318,47 @@ async fn keyboard() -> Result<Arc<PortalKeyboard>> {
     })
 }
 
-async fn wait_for_unlocked_session() -> Result<()> {
-    if !std::env::var("XDG_CURRENT_DESKTOP")
+fn is_gnome() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()
         .split(':')
         .any(|name| name == "GNOME")
-    {
-        return Ok(());
-    }
-    let saver = zbus::Proxy::new(
-        connection().await?,
+}
+
+async fn screen_saver(connection: &zbus::Connection) -> Result<zbus::Proxy<'static>> {
+    Ok(zbus::Proxy::new(
+        connection,
         "org.gnome.ScreenSaver",
         "/org/gnome/ScreenSaver",
         "org.gnome.ScreenSaver",
     )
-    .await?;
+    .await?)
+}
+
+/// Forget the remembered permission if the user took it back.
+///
+/// Without this, stopping Koe from the top bar would only last until the
+/// reconnect, which would restore the permission without asking. A locked
+/// screen explains the closed session, and so does a desktop that is going
+/// away and no longer answers; both keep the permission.
+async fn forget_permission_if_stopped(connection: &zbus::Connection, store: &TokenStore) {
+    let locked = async {
+        let saver = screen_saver(connection).await?;
+        anyhow::Ok(saver.call::<_, _, bool>("GetActive", &()).await?)
+    };
+    if matches!(locked.await, Ok(false)) {
+        tracing::info!("Wayland input was stopped; asking for permission again");
+        if let Err(error) = store.forget() {
+            tracing::warn!("Could not forget the remembered Wayland permission: {error}");
+        }
+    }
+}
+
+async fn wait_for_unlocked_session() -> Result<()> {
+    if !is_gnome() {
+        return Ok(());
+    }
+    let saver = screen_saver(connection().await?).await?;
     let mut changes = saver.receive_signal("ActiveChanged").await?;
     let mut reported = false;
     while saver.call::<_, _, bool>("GetActive", &()).await? {
@@ -473,7 +517,13 @@ pub async fn run_hotkeys(
             "Wayland voice input disconnected: {error:#}; reconnecting in {}s (attempt {failures}/{RECONNECT_MAX_FAILURES})",
             delay.as_secs()
         );
+        // The lock screen is up by the time the delay ends.
         tokio::time::sleep(delay).await;
+        if is_gnome() && error.chain().any(|cause| cause.is::<KeyboardClosed>()) {
+            if let Ok(connection) = connection().await {
+                forget_permission_if_stopped(connection, &TokenStore::for_user()).await;
+            }
+        }
     }
 }
 
@@ -544,20 +594,20 @@ async fn shortcut_events(
     tracing::info!("Wayland voice shortcut ready");
     *ready = true;
     let mut state = ShortcutState::default();
-    let reason = loop {
+    let reason: anyhow::Error = loop {
         let pressed = tokio::select! {
             signal = signals.next() => match signal {
                 Some(Ok(message)) => match shortcut_signal(&message, &session_id) {
                     Ok(Some(pressed)) => pressed,
                     Ok(None) => continue,
-                    Err(error) => break format!("invalid shortcut signal: {error}"),
+                    Err(error) => break anyhow::anyhow!("invalid shortcut signal: {error}"),
                 },
-                Some(Err(error)) => break format!("shortcut connection failed: {error}"),
-                None => break "shortcut signal stream ended".to_string(),
+                Some(Err(error)) => break anyhow::anyhow!("shortcut connection failed: {error}"),
+                None => break anyhow::anyhow!("shortcut signal stream ended"),
             },
-            _ = closed.next() => break "the portal closed the shortcut session".to_string(),
-            _ = keyboard_closed.next() => break "the portal closed the keyboard session".to_string(),
-            _ = owner_changed.next() => break "the portal service restarted".to_string(),
+            _ = closed.next() => break anyhow::anyhow!("the portal closed the shortcut session"),
+            _ = keyboard_closed.next() => break KeyboardClosed.into(),
+            _ = owner_changed.next() => break anyhow::anyhow!("the portal service restarted"),
         };
         if let Some(event) = state.event(mode, pressed) {
             if sender.send(event).is_err() {
@@ -568,7 +618,7 @@ async fn shortcut_events(
     if state.recording {
         let _ = sender.send(HotkeyEvent::RecordStop);
     }
-    anyhow::bail!("Wayland shortcut session ended: {reason}")
+    Err(reason.context("Wayland shortcut session ended"))
 }
 
 /// Unique bus name of the running portal, starting it first if needed.
@@ -768,6 +818,47 @@ mod tests {
             server.unique_name().unwrap().to_string()
         );
         closing.abort();
+    }
+
+    /// `None` answers with an error, as when the desktop is going away.
+    struct FakeScreenSaver(Option<bool>);
+
+    #[zbus::interface(name = "org.gnome.ScreenSaver")]
+    impl FakeScreenSaver {
+        fn get_active(&self) -> zbus::fdo::Result<bool> {
+            self.0
+                .ok_or_else(|| zbus::fdo::Error::Failed("shutting down".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn only_stopping_koe_on_an_unlocked_desktop_forgets_the_permission() {
+        const TOKEN: &str = "6f1c2a52-6c0e-4b4e-9d2a-0a4f5f0d7f11";
+        for (locked, kept) in [(Some(true), true), (Some(false), false), (None, true)] {
+            let bus = PrivateBus::start();
+            let store = TokenStore::at(bus.dir.join("token"));
+            store.save(TOKEN).unwrap();
+            let server = bus.connect().await;
+            server
+                .object_server()
+                .at("/org/gnome/ScreenSaver", FakeScreenSaver(locked))
+                .await
+                .unwrap();
+            server.request_name("org.gnome.ScreenSaver").await.unwrap();
+            forget_permission_if_stopped(&bus.connect().await, &store).await;
+            assert_eq!(store.load().is_some(), kept, "locked: {locked:?}");
+        }
+    }
+
+    #[test]
+    fn a_closed_keyboard_session_is_recognized_and_retried() {
+        let error = anyhow::Error::from(KeyboardClosed).context("Wayland shortcut session ended");
+        assert!(error.chain().any(|cause| cause.is::<KeyboardClosed>()));
+        assert!(!is_permanent(&error));
+        assert_eq!(
+            format!("{error:#}"),
+            "Wayland shortcut session ended: the portal closed the keyboard session"
+        );
     }
 
     #[tokio::test]
