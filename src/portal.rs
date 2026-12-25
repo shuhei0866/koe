@@ -335,18 +335,42 @@ async fn screen_saver(connection: &zbus::Connection) -> Result<zbus::Proxy<'stat
     .await?)
 }
 
+/// Whether the user, rather than the lock screen, closed the keyboard session.
+///
+/// Watches the lock state for the whole `delay`: the lock screen may come up
+/// after the session closed, and the user may unlock again before the reconnect.
+async fn stopped_by_user(connection: &zbus::Connection, delay: Duration) -> Result<bool> {
+    let saver = screen_saver(connection).await?;
+    let mut changes = saver.receive_signal("ActiveChanged").await?;
+    if saver.call::<_, _, bool>("GetActive", &()).await? {
+        return Ok(false);
+    }
+    let locked = async {
+        while let Some(change) = changes.next().await {
+            if change.body().deserialize::<bool>()? {
+                return anyhow::Ok(());
+            }
+        }
+        anyhow::bail!("Lock-state connection closed")
+    };
+    match tokio::time::timeout(delay, locked).await {
+        Ok(result) => result.map(|()| false),
+        // Ask once more: a desktop that is going away no longer answers.
+        Err(_) => Ok(!saver.call::<_, _, bool>("GetActive", &()).await?),
+    }
+}
+
 /// Forget the remembered permission if the user took it back.
 ///
 /// Without this, stopping Koe from the top bar would only last until the
-/// reconnect, which would restore the permission without asking. A locked
-/// screen explains the closed session, and so does a desktop that is going
-/// away and no longer answers; both keep the permission.
-async fn forget_permission_if_stopped(connection: &zbus::Connection, store: &TokenStore) {
-    let locked = async {
-        let saver = screen_saver(connection).await?;
-        anyhow::Ok(saver.call::<_, _, bool>("GetActive", &()).await?)
-    };
-    if matches!(locked.await, Ok(false)) {
+/// reconnect, which would restore the permission without asking. If the lock
+/// state is unknown, the permission is kept.
+async fn forget_permission_if_stopped(
+    connection: &zbus::Connection,
+    store: &TokenStore,
+    delay: Duration,
+) {
+    if matches!(stopped_by_user(connection, delay).await, Ok(true)) {
         tracing::info!("Wayland input was stopped; asking for permission again");
         if let Err(error) = store.forget() {
             tracing::warn!("Could not forget the remembered Wayland permission: {error}");
@@ -517,13 +541,13 @@ pub async fn run_hotkeys(
             "Wayland voice input disconnected: {error:#}; reconnecting in {}s (attempt {failures}/{RECONNECT_MAX_FAILURES})",
             delay.as_secs()
         );
-        // The lock screen is up by the time the delay ends.
-        tokio::time::sleep(delay).await;
+        let reconnect_at = tokio::time::Instant::now() + delay;
         if is_gnome() && error.chain().any(|cause| cause.is::<KeyboardClosed>()) {
             if let Ok(connection) = connection().await {
-                forget_permission_if_stopped(connection, &TokenStore::for_user()).await;
+                forget_permission_if_stopped(connection, &TokenStore::for_user(), delay).await;
             }
         }
+        tokio::time::sleep_until(reconnect_at).await;
     }
 }
 
@@ -820,33 +844,62 @@ mod tests {
         closing.abort();
     }
 
-    /// `None` answers with an error, as when the desktop is going away.
-    struct FakeScreenSaver(Option<bool>);
+    #[derive(Clone, Copy, Debug)]
+    enum Screen {
+        Locked,
+        /// Locks and unlocks again before the reconnect delay ends.
+        QuicklyUnlocked,
+        Unlocked,
+        GoingAway,
+    }
 
     #[zbus::interface(name = "org.gnome.ScreenSaver")]
-    impl FakeScreenSaver {
-        fn get_active(&self) -> zbus::fdo::Result<bool> {
-            self.0
-                .ok_or_else(|| zbus::fdo::Error::Failed("shutting down".into()))
+    impl Screen {
+        async fn get_active(
+            &self,
+            #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+        ) -> zbus::fdo::Result<bool> {
+            match self {
+                Screen::Locked => Ok(true),
+                Screen::Unlocked => Ok(false),
+                Screen::GoingAway => Err(zbus::fdo::Error::Failed("shutting down".into())),
+                Screen::QuicklyUnlocked => {
+                    Self::active_changed(&emitter, true).await?;
+                    Self::active_changed(&emitter, false).await?;
+                    Ok(false)
+                }
+            }
         }
+
+        #[zbus(signal)]
+        async fn active_changed(
+            emitter: &zbus::object_server::SignalEmitter<'_>,
+            active: bool,
+        ) -> zbus::Result<()>;
     }
 
     #[tokio::test]
     async fn only_stopping_koe_on_an_unlocked_desktop_forgets_the_permission() {
         const TOKEN: &str = "6f1c2a52-6c0e-4b4e-9d2a-0a4f5f0d7f11";
-        for (locked, kept) in [(Some(true), true), (Some(false), false), (None, true)] {
+        for (screen, kept) in [
+            (Screen::Locked, true),
+            (Screen::QuicklyUnlocked, true),
+            (Screen::Unlocked, false),
+            (Screen::GoingAway, true),
+        ] {
             let bus = PrivateBus::start();
             let store = TokenStore::at(bus.dir.join("token"));
             store.save(TOKEN).unwrap();
             let server = bus.connect().await;
             server
                 .object_server()
-                .at("/org/gnome/ScreenSaver", FakeScreenSaver(locked))
+                .at("/org/gnome/ScreenSaver", screen)
                 .await
                 .unwrap();
             server.request_name("org.gnome.ScreenSaver").await.unwrap();
-            forget_permission_if_stopped(&bus.connect().await, &store).await;
-            assert_eq!(store.load().is_some(), kept, "locked: {locked:?}");
+            let client = bus.connect().await;
+            forget_permission_if_stopped(&client, &store, Duration::from_millis(300)).await;
+            assert_eq!(store.load().is_some(), kept, "{screen:?}");
         }
     }
 
