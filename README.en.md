@@ -31,7 +31,7 @@ This guide is for a fresh install on Ubuntu 26.04 with GNOME on Wayland (x86_64)
    - **Claude API.** Set your Anthropic API key using the [API key instructions](#api-keys). Koe transcribes locally with Whisper, then sends the resulting text to Claude for cleanup.
    - **ChatGPT.** In `koe settings`, choose `Whisper Local` on the `Recognition` page and `ChatGPT` on the `AI` page. Select `Continue with ChatGPT` and authorize ChatGPT plan usage in your browser. Choose an available model and close Settings.
    - **Ollama.** [Install and start Ollama](https://docs.ollama.com/linux) and download a model (for example, `ollama pull qwen2.5:3b`). Open `koe settings`, select `Ollama` as the `AI Post-Processing Engine`, choose that model, and close the window. Both recognition and cleanup run locally.
-3. **Start Koe.** Run `koe` in a terminal while the desktop is unlocked. Allow keyboard and clipboard access and register the dictation shortcut in the dialogs.
+3. **Start Koe.** Run `koe` in a terminal while the desktop is unlocked. Allow keyboard and clipboard access (keep "Remember This Selection" ticked so Koe does not ask again) and register the dictation shortcut in the dialogs.
 4. **Try dictating into a text editor.** Focus a blank document, hold the registered key (right Super by default), say 「ラストで音声入力を試しています」 (Japanese is the default recognition language), and release the key. If text appears in the document, the first test worked. The text editor test works with the GNOME Shell extension turned off.
 
 ### Share your trial result
@@ -205,7 +205,9 @@ sudo apt install -y libasound2-dev libclang-dev libxkbcommon-dev \
 
 ### GNOME Wayland (Ubuntu 26.04)
 
-Koe uses the standard GlobalShortcuts and RemoteDesktop/Clipboard portals. Unlock the desktop before the first authorization. At startup, approve keyboard control and clipboard access, then the dictation shortcut, in the desktop dialogs. Koe requests no screen or pointer access and never reads existing clipboard contents. Permission is session-only; restarting Koe asks again. X11 continues to use its existing input backend.
+Koe uses the standard GlobalShortcuts and RemoteDesktop/Clipboard portals. Unlock the desktop before the first authorization. At startup, approve keyboard control and clipboard access, then the dictation shortcut, in the desktop dialogs. Koe requests no screen or pointer access and never reads existing clipboard contents. X11 continues to use its existing input backend.
+
+"Remember This Selection" is ticked by default in the first dialog. Keep it, and Koe gets its permission back without a dialog after you unlock the screen or restart Koe. Untick it, and Koe asks each time. Koe keeps the remembered permission in `~/.local/share/koe/portal-restore-token`, readable only by you. A program that can read this file may be able to get keyboard access without asking, so do not copy it elsewhere. To stop remembering, delete the file and restart Koe. If you stop Koe's control from the GNOME top bar, Koe also forgets the permission and asks again.
 
 When building from source, install the desktop identity first:
 
@@ -221,7 +223,7 @@ Keep the intended text field focused while dictating. Japanese and multiline tex
 wayland_paste_shortcut = "auto"   # or "ctrl_v" / "ctrl_shift_v" to pin one
 ```
 
-On Wayland, Koe itself cannot inspect the target window, so the extension detects terminals and reports only the focused app's WM_CLASS to Koe, never the window title. Active-window context for AI processing is unavailable on Wayland. Koe's own floating indicator window is disabled to preserve the target's focus; sound feedback and history remain available. Declining or revoking a portal permission stops voice input until an explicit Koe restart, without repeated prompts or an X11 fallback.
+On Wayland, Koe itself cannot inspect the target window, so the extension detects terminals and reports only the focused app's WM_CLASS to Koe, never the window title. Active-window context for AI processing is unavailable on Wayland. Koe's own floating indicator window is disabled to preserve the target's focus; sound feedback and history remain available. Declining a portal permission stops voice input until an explicit Koe restart, without repeated prompts or an X11 fallback.
 
 #### Recording overlay (GNOME Shell extension)
 
@@ -239,12 +241,12 @@ The desktop portal is two cooperating services: `xdg-desktop-portal` (the front 
 
 | Symptom (`journalctl --user -u koe`) | What to do |
 |---|---|
-| `Wayland voice input disconnected: ... reconnecting` and a permission dialog appears unexpectedly | GNOME closed Koe's input session. Koe reconnects on its own; approve the dialog. |
+| `Wayland voice input disconnected: ... reconnecting` and a permission dialog appears unexpectedly | GNOME closed Koe's input session. Koe reconnects on its own; approve the dialog. If it appears after every screen lock, tick "Remember This Selection". |
 | Log says `Wayland voice shortcut ready`, but pressing the key does nothing | Restart both portal services together, then Koe (see below). |
 | `Invalid state` or `Portal request didn't succeed with no information` | The GNOME back end crashed or is stale. Restart both portal services, then Koe. |
 | `Portal request was cancelled` / `gave up after ... reconnection attempts` | Koe stopped retrying to avoid repeated dialogs. Restart Koe. |
 
-Restart both portal services together, then Koe, and approve the dialogs:
+Restart both portal services together, then Koe, and approve any dialogs:
 
 ```bash
 systemctl --user restart xdg-desktop-portal-gnome xdg-desktop-portal

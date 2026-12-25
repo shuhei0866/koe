@@ -14,6 +14,7 @@ mod ipc;
 mod meeting;
 mod memory;
 mod portal;
+mod portal_token;
 mod recognition;
 mod sound;
 mod timefmt;
