@@ -146,7 +146,7 @@ Yes. If you installed the .deb, run `systemctl --user enable --now koe`. Downloa
 
 ### Can I stop the permission dialog from coming back?
 
-Yes. In v0.20.0 and later, tick "Remember this selection" in the dialog that asks for keyboard and clipboard access. Koe then gets its permission back without a dialog after you unlock the screen or restart Koe. If you leave it unticked, Koe asks each time.
+Yes. In v0.20.0 and later, keep "Remember This Selection" ticked in the dialog that asks for keyboard and clipboard access. Koe then gets its permission back without a dialog after you unlock the screen or restart Koe. If you untick it, Koe asks each time.
 
 ### The key does nothing, or no text appears. What should I do?
 

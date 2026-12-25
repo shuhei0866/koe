@@ -1,6 +1,6 @@
 //! The token that lets the desktop portal restore an earlier permission.
 //!
-//! The portal hands out a token when the user ticks "Remember this selection"
+//! The portal hands out a token when the user keeps "Remember This Selection" ticked
 //! and accepts it once in place of the dialog. Anyone who can read the token
 //! could ask for the same keyboard access without a dialog, so the file is
 //! readable by its owner only.
