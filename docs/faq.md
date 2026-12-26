@@ -9,7 +9,7 @@ permalink: /faq/
 
 Koe（声）は、Ubuntu で使える日本語のための AI 音声入力アプリです。キーを押しながら話すと、Whisper が文字に起こし、AI が書き言葉に整えて、いま使っているアプリに入力します。
 
-このページは Koe 0.20.1（2026年12月）の内容です。[English]({{ '/en/faq/' | relative_url }}) ｜ [README](https://github.com/shuhei0866/koe#readme) ｜ [ダウンロード](https://github.com/shuhei0866/koe/releases/latest)
+このページは Koe 0.21.0（2026年12月）の内容です。[English]({{ '/en/faq/' | relative_url }}) ｜ [README](https://github.com/shuhei0866/koe#readme) ｜ [ダウンロード](https://github.com/shuhei0866/koe/releases/latest)
 
 ## Koe とは
 
@@ -41,11 +41,11 @@ Wayland では必要ありません。Koe は ydotool、wtype、uinput を使わ
 
 ### GPU がなくても使えますか？
 
-使えます。GPU がない場合、Koe は CPU で音声認識を行います。ただし標準のモデル（large-v3）は CPU では遅いので、CPU 用に軽いモデルを別に指定できます。手元で認識するのが重い場合は、音声認識だけ OpenAI の文字起こし API に切り替えることもできます。GPU がある場合は Vulkan 経由で使います。
+使えます。GPU がない場合、Koe は CPU で音声認識を行います。ただし標準のモデル（large-v3）は CPU では遅いので、574 MB の軽いモデルも選べます。最初の画面で GPU の有無を見て、合うほうに「おすすめ」を付けます。手元で認識するのが重い場合は、音声認識だけ OpenAI の文字起こし API に切り替えることもできます。GPU がある場合は Vulkan 経由で使います。
 
 ### どの Whisper のモデルを使えばいいですか？
 
-GPU がある場合は large-v3 を案内しています。Koe が読めるのは whisper.cpp 形式（ggml）の Whisper のモデルで、CPU で動かす場合は large-v3-turbo の量子化版のような軽いモデルを指定できます。モデルは自分でダウンロードして置くので、ネットワークにつながらないマシンにもファイルを持ち込めば使えます。Parakeet など、Whisper 以外のモデルには対応していません。
+GPU があれば高精度の large-v3（3.1 GB）、なければ軽量の large-v3-turbo 量子化版（574 MB）がおすすめです。どちらも Koe の画面のボタンでダウンロードでき、あとから切り替えられます。ほかの whisper.cpp 形式（ggml）の Whisper のモデルも、ファイルを指定すれば使えます。ネットワークにつながらないマシンには、ファイルを持ち込めます。Parakeet など、Whisper 以外のモデルには対応していません。
 
 ### マイクはどれが使われますか？
 
@@ -93,7 +93,7 @@ Wayland で日本語や複数行のテキストを入力したときは、上書
 
 ### 話していないのに「ご視聴ありがとうございました」と入力されるのを防げますか？
 
-防げます。Koe は Silero VAD で無音の部分を落としてから認識するので、無音の録音から Whisper が話していない文を作る現象を避けられます。VAD のモデルをダウンロードしておく必要があります。
+防げます。Koe は Silero VAD で無音の部分を落としてから認識するので、無音の録音から Whisper が話していない文を作る現象を避けられます。VAD のモデルは、Koe の画面で Whisper のモデルをダウンロードすると一緒に入ります。
 
 ### 日本語以外の言語でも使えますか？
 
@@ -101,7 +101,7 @@ Wayland で日本語や複数行のテキストを入力したときは、上書
 
 ### AI の整形を、自分の Ollama や社内の API ゲートウェイに向けられますか？
 
-向けられます。Ollama は接続先のアドレスとモデルを設定でき、Claude API は接続先の URL を社内のゲートウェイなどに変えられます。整形のエンジンは Claude、ChatGPT、Ollama から選ぶ形で、整形を使わない設定は今のところありません。
+向けられます。Ollama は接続先のアドレスとモデルを設定でき、Claude API は接続先の URL を社内のゲートウェイなどに変えられます。整形のエンジンは Claude、ChatGPT、Ollama から選ぶ形で、整形を使わない設定は今のところありません。API キーがないなどで整形できないときは、認識した文章を辞書で直してそのまま入力します。
 
 ## プライバシー
 
@@ -134,7 +134,7 @@ Wayland で日本語や複数行のテキストを入力したときは、上書
 
 ### Koe はどうやってインストールしますか？
 
-[Releases](https://github.com/shuhei0866/koe/releases/latest) から .deb をダウンロードし、`sudo apt install ./koe_*_amd64.deb` で入れます。必要なライブラリ、systemd のユーザーユニット、辞書、GNOME Shell 拡張も一緒に入ります。続けて Whisper のモデルをダウンロードします。Flatpak、Snap、PPA は用意していません。ビルド済みバイナリ（tar.gz）とソースからのビルドにも対応しています。手順は [README](https://github.com/shuhei0866/koe#最初の一文)にあります。
+[Releases](https://github.com/shuhei0866/koe/releases/latest) から .deb をダウンロードし、`sudo apt install ./koe_*_amd64.deb` で入れます。必要なライブラリ、systemd のユーザーユニット、辞書、GNOME Shell 拡張も一緒に入ります。アプリの一覧から Koe を開くと、Whisper のモデルをボタンでダウンロードできます。Flatpak、Snap、PPA は用意していません。ビルド済みバイナリ（tar.gz）とソースからのビルドにも対応しています。手順は [README](https://github.com/shuhei0866/koe#最初の一文)にあります。
 
 ### ChatGPT の契約で使えますか？ API キーは必要ですか？
 
@@ -142,7 +142,7 @@ ChatGPT の契約があれば、API キーなしで使えます。設定画面�
 
 ### ログイン時に自動で起動できますか？
 
-できます。.deb で入れた場合は、`systemctl --user enable --now koe` でログイン時に自動で起動します。モデルをダウンロードしてから有効にしてください。
+できます。.deb で入れた場合は、`systemctl --user enable --now koe` でログイン時に自動で起動します。
 
 ### 許可のダイアログが何度も出ないようにできますか？
 

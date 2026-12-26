@@ -13,6 +13,8 @@ mod input;
 mod ipc;
 mod meeting;
 mod memory;
+#[cfg(feature = "gui")]
+mod models;
 mod portal;
 mod portal_token;
 mod recognition;
@@ -110,6 +112,14 @@ async fn main() -> Result<()> {
             // Default: run daemon
             tracing::info!("koe - Ubuntu Voice Input System starting...");
             let mut config = config::Config::load().context("loading config")?;
+            #[cfg(feature = "gui")]
+            if models::needs_setup(&config) && ui::has_display() {
+                tracing::info!("No speech model yet; opening the setup window");
+                if ui::run_setup() {
+                    return Err(restart());
+                }
+                return Ok(());
+            }
             // CLI --no-context overrides config
             if cli.no_context {
                 config.ai.context_enabled = false;
@@ -124,7 +134,7 @@ async fn main() -> Result<()> {
         Some(Commands::Settings) => {
             #[cfg(feature = "gui")]
             {
-                ui::run_settings()?;
+                ui::run_settings();
             }
             #[cfg(not(feature = "gui"))]
             {
@@ -137,6 +147,24 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Replace the setup process with a fresh daemon. GTK is bound to the thread
+/// that ran the setup window, and the daemon starts it on another one. Keeping
+/// the PID also keeps systemd and the desktop portals attached to Koe.
+///
+/// Only returns when the restart failed.
+#[cfg(feature = "gui")]
+fn restart() -> anyhow::Error {
+    use std::os::unix::process::CommandExt;
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => return anyhow::Error::new(e).context("finding the koe executable"),
+    };
+    let error = std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    anyhow::Error::new(error).context("starting koe after the setup")
 }
 
 fn run_meeting_command(action: MeetingCommands) -> Result<()> {

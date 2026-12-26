@@ -1,6 +1,6 @@
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::config::{
@@ -17,13 +17,16 @@ const CLAUDE_MODELS: &[&str] = &[
     "claude-haiku-4-5",
 ];
 
+/// Dropdown item that reveals the free-form model name entry.
+const OTHER_MODEL: &str = "その他";
+
 /// Read the selected model from a ComboRow + custom EntryRow pair.
-/// If the selected item is "Other", returns the custom entry text.
+/// If the selected item is `OTHER_MODEL`, returns the custom entry text.
 fn read_model_selection(combo: &libadwaita::ComboRow, custom: &libadwaita::EntryRow) -> String {
     if let Some(item) = combo.selected_item() {
         if let Some(obj) = item.downcast_ref::<gtk4::StringObject>() {
             let val = obj.string();
-            if val != "Other" {
+            if val != OTHER_MODEL {
                 return val.to_string();
             }
         }
@@ -33,6 +36,8 @@ fn read_model_selection(combo: &libadwaita::ComboRow, custom: &libadwaita::Entry
 
 /// All widget handles needed to read settings on save.
 struct Widgets {
+    /// The file the window was filled from; a daemon started here reads it too.
+    config_file: std::path::PathBuf,
     input_config: InputConfig,
     // Not editable in the UI yet; carried over so saving keeps it.
     claude_base_url: Option<String>,
@@ -119,20 +124,32 @@ impl Widgets {
 }
 
 /// Build and show the settings window.
-pub fn build(app: &libadwaita::Application) {
-    let config = Config::load().unwrap_or_else(|_| default_config());
+///
+/// `setup` is set in the first-run window: it opens on the Recognition page and
+/// turns true when the user asks to start Koe.
+pub fn build(app: &libadwaita::Application, setup: Option<Rc<Cell<bool>>>) {
+    // A file that is not a Koe config is never the place to save to.
+    let (config, config_file) =
+        Config::load_with_path().unwrap_or_else(|_| (default_config(), Config::config_path()));
 
     let window = libadwaita::PreferencesWindow::builder()
         .application(app)
-        .title("koe Settings")
+        .title("Koeの設定")
         .default_width(700)
         .default_height(600)
         .build();
 
     // Build pages, collecting widget handles
     let (general_page, hotkey_mode, hotkey_key) = build_general_page(&config);
-    let (rec_page, rec_engine, whisper_model_path, whisper_lang, openai_key_env, openai_lang) =
-        build_recognition_page(&config);
+    let (
+        rec_page,
+        rec_engine,
+        whisper_model_path,
+        whisper_lang,
+        openai_key_env,
+        openai_lang,
+        models,
+    ) = build_recognition_page(&config, &window, setup);
     let (
         ai_page,
         ai_engine,
@@ -152,6 +169,9 @@ pub fn build(app: &libadwaita::Application) {
     window.add(&ai_page);
     window.add(&build_mic_test_page());
     window.add(&history_page);
+    if crate::models::needs_setup(&config) {
+        window.set_visible_page(&rec_page);
+    }
 
     let claude_config = config
         .ai
@@ -159,6 +179,7 @@ pub fn build(app: &libadwaita::Application) {
         .clone()
         .unwrap_or_else(default_claude_config);
     let widgets = Rc::new(Widgets {
+        config_file,
         input_config: config.input.clone(),
         claude_base_url: claude_config.base_url,
         hotkey_mode,
@@ -177,10 +198,35 @@ pub fn build(app: &libadwaita::Application) {
         ollama_model_custom,
     });
 
+    // The API key lookup may ask to unlock the keyring, so keep it off the UI thread.
+    let claude_ready = Rc::new(Cell::new(true));
+    let ai_ready = claude_ready.clone();
+    let ai_engine = widgets.ai_engine.clone();
+    let widgets_model = widgets.clone();
+    let window_model = window.clone();
+    models.connect(
+        move || save_from_widgets(&widgets_model, Some(&window_model)),
+        move || ai_engine.selected() != 0 || ai_ready.get(),
+    );
+    let key_env = widgets.claude_key_env.text().to_string();
+    let (send, receive) = async_channel::bounded(1);
+    std::thread::spawn(move || {
+        let _ = send.send_blocking(crate::config::resolve_api_key(&key_env).is_ok());
+    });
+    let models_ai = Rc::downgrade(&models);
+    gtk4::glib::spawn_future_local(async move {
+        if let (Ok(ready), Some(models)) = (receive.recv().await, models_ai.upgrade()) {
+            claude_ready.set(ready);
+            models.refresh();
+        }
+    });
+
     // Save on window close
     let widgets_close = widgets.clone();
     let window_close = window.clone();
     window.connect_close_request(move |_| {
+        // Signal handlers only hold weak references; the window owns the panel.
+        let _ = &models;
         save_from_widgets(&widgets_close, Some(&window_close));
         gtk4::glib::Propagation::Proceed
     });
@@ -190,24 +236,28 @@ pub fn build(app: &libadwaita::Application) {
 
 fn save_from_widgets(widgets: &Widgets, window: Option<&libadwaita::PreferencesWindow>) -> bool {
     let mut config = widgets.read_config();
-    let path = Config::config_path();
+    let path = &widgets.config_file;
     // Preserve fields not exposed in the UI (e.g. context_enabled, limits)
-    if let Ok(existing) = Config::load_from(&path) {
+    if let Ok(existing) = Config::load_from(path) {
         config = preserve_unexposed_config(config, existing);
     }
-    match config.save(&path) {
+    match config.save(path) {
         Ok(()) => {
             // Notify daemon to reload (ignore errors — daemon may not be running)
             let _ = crate::ipc::client::reload_config();
             if let Some(w) = window {
-                w.add_toast(libadwaita::Toast::new("Settings saved"));
+                w.add_toast(libadwaita::Toast::new("設定を保存しました"));
             }
             true
         }
         Err(e) => {
             if let Some(w) = window {
                 let msg = format!("{}", e);
-                show_error_toast(w, &format!("Save failed: {}", truncate(&msg, 60)), &msg);
+                show_error_toast(
+                    w,
+                    &format!("保存できませんでした: {}", truncate(&msg, 60)),
+                    &msg,
+                );
             }
             false
         }
@@ -309,25 +359,24 @@ fn build_general_page(
     libadwaita::EntryRow,
 ) {
     let page = libadwaita::PreferencesPage::builder()
-        .title("General")
+        .title("一般")
         .icon_name("preferences-system-symbolic")
         .build();
 
     // Hotkey group
     let hotkey_group = libadwaita::PreferencesGroup::builder()
-        .title("Hotkey")
+        .title("録音キー")
         .build();
     if crate::portal::is_wayland() {
         hotkey_group.set_description(Some(
-            "On GNOME, change a registered key in Settings → Keyboard → View and Customize Shortcuts",
+            "登録済みのキーは、GNOMEの「設定」→「キーボード」→「ショートカットの表示とカスタマイズ」で変えます",
         ));
     }
 
     let mode_row = libadwaita::ComboRow::builder()
-        .title("Mode")
-        .subtitle("How the hotkey triggers recording")
+        .title("録音のしかた")
         .build();
-    let mode_list = gtk4::StringList::new(&["Push-to-Talk", "Toggle"]);
+    let mode_list = gtk4::StringList::new(&["押している間だけ録音", "押すたびに開始・停止"]);
     mode_row.set_model(Some(&mode_list));
     mode_row.set_selected(match config.hotkey.mode {
         HotkeyMode::PushToTalk => 0,
@@ -336,7 +385,7 @@ fn build_general_page(
     hotkey_group.add(&mode_row);
 
     let key_row = libadwaita::EntryRow::builder()
-        .title("Key")
+        .title("キー")
         .text(&config.hotkey.key)
         .build();
     hotkey_group.add(&key_row);
@@ -344,12 +393,11 @@ fn build_general_page(
 
     // Autostart group
     let autostart_group = libadwaita::PreferencesGroup::builder()
-        .title("Startup")
+        .title("起動")
         .build();
 
     let autostart_row = libadwaita::SwitchRow::builder()
-        .title("Launch at login")
-        .subtitle("Automatically start koe when you log in")
+        .title("ログイン時に起動")
         .build();
 
     autostart_row.set_active(autostart_desktop_path().exists());
@@ -368,7 +416,7 @@ fn build_general_page(
     // Info about save behavior
     let info_group = libadwaita::PreferencesGroup::builder().build();
     let info_row = libadwaita::ActionRow::builder()
-        .title("Settings are saved when you close this window")
+        .title("設定は、このウィンドウを閉じると保存されます")
         .css_classes(vec!["dim-label".to_string()])
         .build();
     info_group.add(&info_row);
@@ -379,8 +427,11 @@ fn build_general_page(
 
 // ─── Recognition Settings Page ──────────────────────────────────────────────
 
+#[allow(clippy::type_complexity)]
 fn build_recognition_page(
     config: &Config,
+    window: &libadwaita::PreferencesWindow,
+    setup: Option<Rc<Cell<bool>>>,
 ) -> (
     libadwaita::PreferencesPage,
     libadwaita::ComboRow,
@@ -388,18 +439,21 @@ fn build_recognition_page(
     libadwaita::EntryRow,
     libadwaita::EntryRow,
     libadwaita::EntryRow,
+    Rc<super::model_settings::Panel>,
 ) {
     let page = libadwaita::PreferencesPage::builder()
-        .title("Recognition")
+        .title("音声認識")
         .icon_name("audio-input-microphone-symbolic")
         .build();
 
     let engine_group = libadwaita::PreferencesGroup::builder()
-        .title("Speech Recognition Engine")
+        .title("認識の基本設定")
         .build();
 
-    let engine_row = libadwaita::ComboRow::builder().title("Engine").build();
-    let engine_list = gtk4::StringList::new(&["Whisper Local", "OpenAI API"]);
+    let engine_row = libadwaita::ComboRow::builder()
+        .title("認識エンジン")
+        .build();
+    let engine_list = gtk4::StringList::new(&["Whisper（このPC）", "OpenAI API"]);
     engine_row.set_model(Some(&engine_list));
     let current_engine = match config.recognition.engine {
         RecognitionEngine::WhisperLocal => 0,
@@ -407,13 +461,8 @@ fn build_recognition_page(
     };
     engine_row.set_selected(current_engine);
     engine_group.add(&engine_row);
-    page.add(&engine_group);
 
     // Whisper Local settings
-    let whisper_group = libadwaita::PreferencesGroup::builder()
-        .title("Whisper Local")
-        .build();
-
     let wl = config
         .recognition
         .whisper_local
@@ -425,17 +474,21 @@ fn build_recognition_page(
         });
 
     let model_path_row = libadwaita::EntryRow::builder()
-        .title("Model path")
+        .title("モデルファイルの場所")
         .text(&wl.model_path)
         .build();
     let whisper_lang_row = libadwaita::EntryRow::builder()
-        .title("Language")
+        .title("言語")
         .text(&wl.language)
         .build();
 
-    whisper_group.add(&model_path_row);
-    whisper_group.add(&whisper_lang_row);
-    page.add(&whisper_group);
+    engine_group.add(&whisper_lang_row);
+
+    // The model comes first: without it, nothing else on this page matters.
+    let models = super::model_settings::Panel::new(window, &engine_row, &model_path_row, setup);
+    page.add(&models.status_group);
+    page.add(&models.model_group);
+    page.add(&engine_group);
 
     // OpenAI API settings
     let openai_group = libadwaita::PreferencesGroup::builder()
@@ -453,11 +506,11 @@ fn build_recognition_page(
         });
 
     let openai_key_row = libadwaita::EntryRow::builder()
-        .title("API key env variable")
+        .title("APIキーの環境変数名")
         .text(&oa.api_key_env)
         .build();
     let openai_lang_row = libadwaita::EntryRow::builder()
-        .title("Language")
+        .title("言語")
         .text(&oa.language)
         .build();
 
@@ -466,10 +519,10 @@ fn build_recognition_page(
     page.add(&openai_group);
 
     // Toggle visibility based on engine
-    let whisper_group_clone = whisper_group.clone();
+    let whisper_lang_clone = whisper_lang_row.clone();
     let openai_group_clone = openai_group.clone();
     let update_visibility = move |selected: u32| {
-        whisper_group_clone.set_visible(selected == 0);
+        whisper_lang_clone.set_visible(selected == 0);
         openai_group_clone.set_visible(selected == 1);
     };
     update_visibility(current_engine);
@@ -485,6 +538,7 @@ fn build_recognition_page(
         whisper_lang_row,
         openai_key_row,
         openai_lang_row,
+        models,
     )
 }
 
@@ -509,10 +563,10 @@ fn build_ai_page(
         .build();
 
     let engine_group = libadwaita::PreferencesGroup::builder()
-        .title("AI Post-Processing Engine")
+        .title("文章を整えるAI")
         .build();
 
-    let engine_row = libadwaita::ComboRow::builder().title("Engine").build();
+    let engine_row = libadwaita::ComboRow::builder().title("AI").build();
     let engine_list = gtk4::StringList::new(&["Claude", "Ollama", "ChatGPT"]);
     engine_row.set_model(Some(&engine_list));
     let current_engine = match config.ai.engine {
@@ -537,18 +591,18 @@ fn build_ai_page(
         .unwrap_or_else(default_claude_config);
 
     let claude_key_row = libadwaita::EntryRow::builder()
-        .title("API key env variable")
+        .title("APIキーの環境変数名")
         .text(&cc.api_key_env)
         .build();
 
     // Model dropdown: known models + "Other"
     let is_known_claude = CLAUDE_MODELS.contains(&cc.model.as_str());
     let mut claude_items: Vec<&str> = CLAUDE_MODELS.to_vec();
-    claude_items.push("Other");
+    claude_items.push(OTHER_MODEL);
     let claude_model_list = gtk4::StringList::new(&claude_items);
 
     let claude_model_combo = libadwaita::ComboRow::builder()
-        .title("Model")
+        .title("モデル")
         .model(&claude_model_list)
         .build();
 
@@ -563,7 +617,7 @@ fn build_ai_page(
     }
 
     let claude_model_custom = libadwaita::EntryRow::builder()
-        .title("Custom model name")
+        .title("モデル名")
         .text(if is_known_claude { "" } else { &cc.model })
         .build();
     claude_model_custom.set_visible(!is_known_claude);
@@ -580,8 +634,8 @@ fn build_ai_page(
 
     // Test Connection button for Claude
     let test_claude_row = libadwaita::ActionRow::builder()
-        .title("Test Connection")
-        .subtitle("Send a test request to verify API key and model")
+        .title("接続を確認")
+        .subtitle("短い文を送り、APIキーとモデルが使えるか確かめます")
         .activatable(true)
         .build();
     let test_icon = gtk4::Image::from_icon_name("network-transmit-receive-symbolic");
@@ -598,7 +652,7 @@ fn build_ai_page(
             ..cc.clone()
         };
 
-        row.set_subtitle("Testing...");
+        row.set_subtitle("確認しています…");
         let row_clone = row.clone();
         let window = window_for_claude_test.clone();
 
@@ -610,16 +664,16 @@ fn build_ai_page(
         gtk4::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
             match rx.try_recv() {
                 Ok(Ok(response)) => {
-                    row_clone.set_subtitle("Test passed!");
+                    row_clone.set_subtitle("接続できました");
                     window.add_toast(libadwaita::Toast::new(&format!(
-                        "Claude API OK: {}",
+                        "Claudeから返事がありました: {}",
                         response
                     )));
                     gtk4::glib::ControlFlow::Break
                 }
                 Ok(Err(e)) => {
                     let short = format!("Claude: {}", truncate(&e, 60));
-                    row_clone.set_subtitle(&format!("Test failed: {}", truncate(&e, 80)));
+                    row_clone.set_subtitle(&format!("接続できませんでした: {}", truncate(&e, 80)));
                     show_error_toast(&window, &short, &e);
                     gtk4::glib::ControlFlow::Break
                 }
@@ -644,21 +698,19 @@ fn build_ai_page(
     });
 
     let ollama_host_row = libadwaita::EntryRow::builder()
-        .title("Host URL")
+        .title("接続先のURL")
         .text(&ol.host)
         .build();
 
     // Model dropdown: start with current model + "Other", fetch list in background
-    let ollama_model_list = gtk4::StringList::new(&[ol.model.as_str(), "Other"]);
+    let ollama_model_list = gtk4::StringList::new(&[ol.model.as_str(), OTHER_MODEL]);
     let ollama_model_combo = libadwaita::ComboRow::builder()
-        .title("Model")
+        .title("モデル")
         .model(&ollama_model_list)
         .build();
     ollama_model_combo.set_selected(0);
 
-    let ollama_model_custom = libadwaita::EntryRow::builder()
-        .title("Custom model name")
-        .build();
+    let ollama_model_custom = libadwaita::EntryRow::builder().title("モデル名").build();
     ollama_model_custom.set_visible(false);
 
     let custom_vis = ollama_model_custom.clone();
@@ -669,7 +721,7 @@ fn build_ai_page(
                 item.downcast_ref::<gtk4::StringObject>()
                     .map(|s| s.string())
             })
-            .is_some_and(|s| s == "Other");
+            .is_some_and(|s| s == OTHER_MODEL);
         custom_vis.set_visible(is_other);
     });
 
@@ -697,7 +749,7 @@ fn build_ai_page(
                     for m in &models {
                         list.append(m);
                     }
-                    list.append("Other");
+                    list.append(OTHER_MODEL);
                     if let Some(idx) = models.iter().position(|m| *m == current_model) {
                         combo.set_selected(idx as u32);
                     } else {
@@ -716,8 +768,8 @@ fn build_ai_page(
 
     // Test Connection button for Ollama
     let test_ollama_row = libadwaita::ActionRow::builder()
-        .title("Test Connection")
-        .subtitle("Send a test request to verify Ollama is reachable")
+        .title("接続を確認")
+        .subtitle("短い文を送り、Ollamaとモデルが使えるか確かめます")
         .activatable(true)
         .build();
     let test_icon = gtk4::Image::from_icon_name("network-transmit-receive-symbolic");
@@ -731,7 +783,7 @@ fn build_ai_page(
         let host = ollama_host_for_test.text().to_string();
         let model = read_model_selection(&ollama_combo_for_test, &ollama_custom_for_test);
 
-        row.set_subtitle("Testing...");
+        row.set_subtitle("確認しています…");
         let row_clone = row.clone();
         let window = window_for_ollama_test.clone();
 
@@ -743,13 +795,16 @@ fn build_ai_page(
         gtk4::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
             match rx.try_recv() {
                 Ok(Ok(response)) => {
-                    row_clone.set_subtitle("Test passed!");
-                    window.add_toast(libadwaita::Toast::new(&format!("Ollama OK: {}", response)));
+                    row_clone.set_subtitle("接続できました");
+                    window.add_toast(libadwaita::Toast::new(&format!(
+                        "Ollamaから返事がありました: {}",
+                        response
+                    )));
                     gtk4::glib::ControlFlow::Break
                 }
                 Ok(Err(e)) => {
                     let short = format!("Ollama: {}", truncate(&e, 60));
-                    row_clone.set_subtitle(&format!("Test failed: {}", truncate(&e, 80)));
+                    row_clone.set_subtitle(&format!("接続できませんでした: {}", truncate(&e, 80)));
                     show_error_toast(&window, &short, &e);
                     gtk4::glib::ControlFlow::Break
                 }
@@ -865,7 +920,7 @@ fn fetch_ollama_models(host: &str) -> Result<Vec<String>, String> {
 fn show_error_toast(window: &libadwaita::PreferencesWindow, short_msg: &str, full_msg: &str) {
     let toast = libadwaita::Toast::builder()
         .title(short_msg)
-        .button_label("Copy Error")
+        .button_label("エラーをコピー")
         .timeout(0) // stay until dismissed
         .build();
 
@@ -895,17 +950,17 @@ fn truncate(s: &str, max: usize) -> &str {
 
 fn build_mic_test_page() -> libadwaita::PreferencesPage {
     let page = libadwaita::PreferencesPage::builder()
-        .title("Mic Test")
+        .title("マイクテスト")
         .icon_name("audio-input-microphone-symbolic")
         .build();
 
     let group = libadwaita::PreferencesGroup::builder()
-        .title("Input Device")
+        .title("入力デバイス")
         .build();
 
     let device_row = libadwaita::ComboRow::builder()
-        .title("Device")
-        .subtitle("Select input device for recording")
+        .title("デバイス")
+        .subtitle("録音に使うマイク")
         .build();
 
     let devices = crate::audio::list_input_devices().unwrap_or_default();
@@ -916,7 +971,7 @@ fn build_mic_test_page() -> libadwaita::PreferencesPage {
 
     // Level meter
     let level_group = libadwaita::PreferencesGroup::builder()
-        .title("Mic Level")
+        .title("マイクの音量")
         .build();
 
     let level_bar = gtk4::LevelBar::builder()
@@ -930,8 +985,8 @@ fn build_mic_test_page() -> libadwaita::PreferencesPage {
     level_bar.set_margin_bottom(8);
 
     let test_row = libadwaita::ActionRow::builder()
-        .title("Test Recording")
-        .subtitle("Press to test mic input level")
+        .title("録音してみる")
+        .subtitle("押して話すと、音量を確かめられます")
         .activatable(true)
         .build();
 
@@ -955,7 +1010,7 @@ fn build_mic_test_page() -> libadwaita::PreferencesPage {
                     level_bar_clone.set_value(peak as f64);
                 }
             }
-            row.set_subtitle("Press to test mic input level");
+            row.set_subtitle("押して話すと、音量を確かめられます");
             *is_rec = false;
         } else {
             if let Some(ref mut r) = *rec {
@@ -963,14 +1018,14 @@ fn build_mic_test_page() -> libadwaita::PreferencesPage {
                     return;
                 }
             }
-            row.set_subtitle("Recording... press again to stop");
+            row.set_subtitle("録音中です。もう一度押すと止まります");
             *is_rec = true;
         }
     });
 
     level_group.add(&test_row);
 
-    let level_action_row = libadwaita::ActionRow::builder().title("Level").build();
+    let level_action_row = libadwaita::ActionRow::builder().title("音量").build();
     level_action_row.add_suffix(&level_bar);
     level_group.add(&level_action_row);
 

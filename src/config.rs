@@ -587,16 +587,22 @@ impl Config {
     /// template is copied to the canonical path first, so the user gets a
     /// file they can edit instead of an error.
     pub fn load() -> Result<Self> {
+        Self::load_with_path().map(|(config, _)| config)
+    }
+
+    /// Like [`Config::load`], and also return the file it was read from, so
+    /// that changes can be saved where the next start reads them.
+    pub fn load_with_path() -> Result<(Self, PathBuf)> {
         let candidates = vec![PathBuf::from("config.toml"), Self::config_path()];
 
         for path in &candidates {
             if path.exists() {
-                return Self::load_from(path);
+                return Ok((Self::load_from(path)?, path.clone()));
             }
         }
 
         if let Some(path) = seed_config(Path::new(PACKAGED_CONFIG_PATH), &Self::config_path())? {
-            return Self::load_from(&path);
+            return Ok((Self::load_from(&path)?, path));
         }
 
         anyhow::bail!("No config.toml found. Searched: {:?}", candidates)

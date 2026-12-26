@@ -27,11 +27,13 @@ Koe (声, "voice") is a voice dictation app for Linux in the style of Wispr Flow
 This guide is for a fresh install on Ubuntu 26.04 with GNOME on Wayland (x86_64).
 
 1. **Install Koe.** Download `koe_…_amd64.deb` from the [latest release](https://github.com/shuhei0866/koe/releases/latest) and follow the [.deb instructions](#deb-package-ubuntu-recommended).
-2. **Set up recognition and text cleanup.** [Download the Whisper model](#download-whisper-model), then choose how to clean up the transcribed text.
-   - **Claude API.** Set your Anthropic API key using the [API key instructions](#api-keys). Koe transcribes locally with Whisper, then sends the resulting text to Claude for cleanup.
-   - **ChatGPT.** In `koe settings`, choose `Whisper Local` on the `Recognition` page and `ChatGPT` on the `AI` page. Select `Continue with ChatGPT` and authorize ChatGPT plan usage in your browser. Choose an available model and close Settings.
-   - **Ollama.** [Install and start Ollama](https://docs.ollama.com/linux) and download a model (for example, `ollama pull qwen2.5:3b`). Open `koe settings`, select `Ollama` as the `AI Post-Processing Engine`, choose that model, and close the window. Both recognition and cleanup run locally.
-3. **Start Koe.** Run `koe` in a terminal while the desktop is unlocked. Allow keyboard and clipboard access (keep "Remember This Selection" ticked so Koe does not ask again) and register the dictation shortcut in the dialogs.
+2. **Open Koe and download a speech model.** Open Koe from the app list. Without a model, it starts with a download screen. Press the button of the model marked 「おすすめ」 (recommended): 3.1 GB with a GPU, 574 MB without one. An interrupted download can be resumed. The settings window is in Japanese; the labels below are quoted as they appear.
+
+   Then choose how to clean up the transcribed text on the 「AI」 page. You can also do this later; until then Koe types the transcript with only the dictionary applied.
+   - **Claude API.** Set your Anthropic key as described in [API Keys](#api-keys). Recognition runs locally, and the recognized text is sent to Claude for cleanup.
+   - **ChatGPT.** Choose `ChatGPT`, select 「ChatGPTで続ける」 (continue with ChatGPT), authorize ChatGPT plan usage in your browser, and choose an available model.
+   - **Ollama.** [Install and start Ollama](https://docs.ollama.com/linux) and download a model (for example, `ollama pull qwen2.5:3b`). Choose `Ollama` and that model. Both recognition and cleanup run locally.
+3. **Start Koe.** Press 「Koeを開始」 (start Koe) on the 「音声認識」 page. Allow keyboard and clipboard access (keep "Remember This Selection" ticked so Koe does not ask again) and register the dictation shortcut in the dialogs.
 4. **Try dictating into a text editor.** Focus a blank document, hold the registered key (F9 by default), say 「ラストで音声入力を試しています」 (Japanese is the default recognition language), and release the key. If text appears in the document, the first test worked. The text editor test works with the GNOME Shell extension turned off.
 
 ### Share your trial result
@@ -179,7 +181,7 @@ Download the latest `koe_X.Y.Z-1_amd64.deb` from the [Releases page](https://git
 sudo apt install ./koe_*_amd64.deb
 ```
 
-The package installs the desktop identity, a systemd user unit, the dictionaries and the GNOME Shell extension. The config file is created at `~/.config/koe/config.toml` on the first start. After downloading the models, you can start Koe at login with `systemctl --user enable --now koe`. Then skip to [Download Whisper Model](#download-whisper-model).
+The package installs the desktop identity, a systemd user unit, the dictionaries and the GNOME Shell extension. The config file is created at `~/.config/koe/config.toml` on the first start. Open Koe from the app list to [download a model](#download-whisper-model). You can start Koe at login with `systemctl --user enable --now koe`.
 
 ### Pre-built Binary
 
@@ -272,6 +274,10 @@ dbus-monitor --session "type='signal',interface='org.freedesktop.portal.GlobalSh
 The binding GNOME stores for Koe is visible with `dconf dump /org/gnome/settings-daemon/global-shortcuts/`.
 
 ### Download Whisper Model
+
+When Koe starts without a model, it opens a download screen. To add or switch models later, use the 「音声認識」 (recognition) page of `koe settings`. Koe offers large-v3 (3.1 GB, for PCs with a separate GPU and about 4 GB of free GPU memory) and a quantized large-v3-turbo (574 MB, for the rest), checks the SHA-256 of the file, and installs the VAD model along with it.
+
+To place the files yourself, for example on a machine without network access:
 
 ```bash
 mkdir -p ~/.local/share/koe/models
@@ -429,7 +435,7 @@ koe's behavior depends on your configuration. Here's what data goes where:
 | **whisper-rs + Claude API** | Transcribed text, your term dictionary and the learned memory (to Anthropic). On X11, the active window title and app name are sent too | Audio |
 | **OpenAI API + Claude API** | Audio and the list of learned terms (to OpenAI). Transcribed text, your term dictionary, the learned memory and, on X11, window context (to Anthropic) | — |
 
-ChatGPT credentials are stored per account and workspace in GNOME Keyring. Use `Disconnect` on the `AI` page to sign out. If you reach a usage limit, review your usage and select `Resume formatting` when ready. If formatting fails, Koe pastes the dictionary-corrected transcript. [ChatGPT usage settings](https://chatgpt.com/settings/usage)
+ChatGPT credentials are stored per account and workspace in GNOME Keyring. Use 「切断」 (disconnect) on the 「AI」 page to sign out. If you reach a usage limit, review your usage and select 「整形を再開」 (resume formatting) when ready. If formatting fails, Koe pastes the dictionary-corrected transcript. [ChatGPT usage settings](https://chatgpt.com/settings/usage)
 
 **Note on the Ollama host:** The Ollama host is configurable. If you point it at another machine, the transcribed text, your term dictionary, the learned memory and, on X11, window context are sent to that machine.
 

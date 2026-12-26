@@ -32,18 +32,18 @@ pub fn build_history_page(config: &Config) -> (libadwaita::PreferencesPage, Hist
     let history = Rc::new(RefCell::new(history));
 
     let page = libadwaita::PreferencesPage::builder()
-        .title("History")
+        .title("履歴")
         .icon_name("document-open-recent-symbolic")
         .build();
 
     // ── Search section ──────────────────────────────────────────────────────
 
     let search_group = libadwaita::PreferencesGroup::builder()
-        .title("Search")
+        .title("検索")
         .build();
 
     let search_entry = gtk4::SearchEntry::builder()
-        .placeholder_text("Search transcriptions...")
+        .placeholder_text("文字起こしを検索")
         .hexpand(true)
         .margin_start(12)
         .margin_end(12)
@@ -59,18 +59,18 @@ pub fn build_history_page(config: &Config) -> (libadwaita::PreferencesPage, Hist
 
     // Date filter rows
     let from_entry = gtk4::Entry::builder()
-        .placeholder_text("YYYY-MM-DD")
+        .placeholder_text("例: 2026-01-31")
         .hexpand(true)
         .build();
-    let from_row = libadwaita::ActionRow::builder().title("From date").build();
+    let from_row = libadwaita::ActionRow::builder().title("開始日").build();
     from_row.add_suffix(&from_entry);
     search_group.add(&from_row);
 
     let to_entry = gtk4::Entry::builder()
-        .placeholder_text("YYYY-MM-DD")
+        .placeholder_text("例: 2026-01-31")
         .hexpand(true)
         .build();
-    let to_row = libadwaita::ActionRow::builder().title("To date").build();
+    let to_row = libadwaita::ActionRow::builder().title("終了日").build();
     to_row.add_suffix(&to_entry);
     search_group.add(&to_row);
 
@@ -79,7 +79,7 @@ pub fn build_history_page(config: &Config) -> (libadwaita::PreferencesPage, Hist
     // ── History list section ────────────────────────────────────────────────
 
     let list_group = libadwaita::PreferencesGroup::builder()
-        .title("Transcription History")
+        .title("文字起こしの履歴")
         .build();
 
     let list_box = gtk4::ListBox::builder()
@@ -93,13 +93,12 @@ pub fn build_history_page(config: &Config) -> (libadwaita::PreferencesPage, Hist
     // ── Export / Actions section ────────────────────────────────────────────
 
     let actions_group = libadwaita::PreferencesGroup::builder()
-        .title("Actions")
+        .title("書き出しと削除")
         .build();
 
     // Export CSV button
     let export_csv_row = libadwaita::ActionRow::builder()
-        .title("Export as CSV")
-        .subtitle("Save transcription history to a CSV file")
+        .title("CSVに書き出す")
         .activatable(true)
         .build();
     let csv_icon = gtk4::Image::from_icon_name("document-save-symbolic");
@@ -107,8 +106,7 @@ pub fn build_history_page(config: &Config) -> (libadwaita::PreferencesPage, Hist
 
     // Export JSON button
     let export_json_row = libadwaita::ActionRow::builder()
-        .title("Export as JSON")
-        .subtitle("Save transcription history to a JSON file")
+        .title("JSONに書き出す")
         .activatable(true)
         .build();
     let json_icon = gtk4::Image::from_icon_name("document-save-symbolic");
@@ -116,8 +114,8 @@ pub fn build_history_page(config: &Config) -> (libadwaita::PreferencesPage, Hist
 
     // Clear all button
     let clear_row = libadwaita::ActionRow::builder()
-        .title("Clear All History")
-        .subtitle("Permanently delete all transcription history")
+        .title("履歴をすべて削除")
+        .subtitle("削除した履歴は元に戻せません")
         .activatable(true)
         .build();
     let clear_icon = gtk4::Image::from_icon_name("edit-delete-symbolic");
@@ -249,8 +247,8 @@ fn refresh_list(
 
     if results.is_empty() {
         let empty_row = libadwaita::ActionRow::builder()
-            .title("No history entries")
-            .subtitle("Transcriptions will appear here after recording")
+            .title("履歴はありません")
+            .subtitle("音声入力すると、ここに表示されます")
             .build();
         list_box.append(&empty_row);
         return;
@@ -271,7 +269,7 @@ fn refresh_list(
         // Copy button
         let copy_btn = gtk4::Button::builder()
             .icon_name("edit-copy-symbolic")
-            .tooltip_text("Copy to clipboard")
+            .tooltip_text("コピー")
             .valign(gtk4::Align::Center)
             .css_classes(vec!["flat".to_string()])
             .build();
@@ -285,7 +283,7 @@ fn refresh_list(
         // Delete button
         let delete_btn = gtk4::Button::builder()
             .icon_name("edit-delete-symbolic")
-            .tooltip_text("Delete entry")
+            .tooltip_text("削除")
             .valign(gtk4::Align::Center)
             .css_classes(vec!["flat".to_string()])
             .build();
@@ -332,8 +330,8 @@ fn export_history(
     format: ExportFormat,
 ) {
     let (filter_name, extension, dialog_title) = match format {
-        ExportFormat::Csv => ("CSV files", "csv", "Export history as CSV"),
-        ExportFormat::Json => ("JSON files", "json", "Export history as JSON"),
+        ExportFormat::Csv => ("CSVファイル", "csv", "履歴をCSVに書き出す"),
+        ExportFormat::Json => ("JSONファイル", "json", "履歴をJSONに書き出す"),
     };
 
     let dialog = gtk4::FileChooserDialog::builder()
@@ -342,8 +340,8 @@ fn export_history(
         .modal(true)
         .build();
 
-    dialog.add_button("Cancel", gtk4::ResponseType::Cancel);
-    dialog.add_button("Save", gtk4::ResponseType::Accept);
+    dialog.add_button("キャンセル", gtk4::ResponseType::Cancel);
+    dialog.add_button("保存", gtk4::ResponseType::Accept);
     dialog.set_current_name(&format!("koe-history.{}", extension));
 
     let file_filter = gtk4::FileFilter::new();
@@ -386,7 +384,8 @@ fn export_history(
                                 if let Some(adw_win) =
                                     root.downcast_ref::<libadwaita::PreferencesWindow>()
                                 {
-                                    adw_win.add_toast(libadwaita::Toast::new("History exported"));
+                                    adw_win
+                                        .add_toast(libadwaita::Toast::new("履歴を書き出しました"));
                                 }
                             }
                         }
@@ -396,7 +395,7 @@ fn export_history(
                                     root.downcast_ref::<libadwaita::PreferencesWindow>()
                                 {
                                     adw_win.add_toast(libadwaita::Toast::new(&format!(
-                                        "Export failed: {}",
+                                        "書き出せませんでした: {}",
                                         truncate_str(&e, 60)
                                     )));
                                 }
@@ -419,14 +418,12 @@ fn show_clear_confirmation(
     page: &libadwaita::PreferencesPage,
 ) {
     let dialog = libadwaita::MessageDialog::builder()
-        .heading("Clear All History?")
-        .body(
-            "This will permanently delete all transcription history. This action cannot be undone.",
-        )
+        .heading("履歴をすべて削除しますか？")
+        .body("文字起こしの履歴をすべて削除します。元に戻せません。")
         .build();
 
-    dialog.add_response("cancel", "Cancel");
-    dialog.add_response("clear", "Clear All");
+    dialog.add_response("cancel", "キャンセル");
+    dialog.add_response("clear", "すべて削除");
     dialog.set_response_appearance("clear", libadwaita::ResponseAppearance::Destructive);
     dialog.set_default_response(Some("cancel"));
     dialog.set_close_response("cancel");
@@ -451,14 +448,14 @@ fn show_clear_confirmation(
                 list_box_ref.remove(&child);
             }
             let empty_row = libadwaita::ActionRow::builder()
-                .title("No history entries")
-                .subtitle("Transcriptions will appear here after recording")
+                .title("履歴はありません")
+                .subtitle("音声入力すると、ここに表示されます")
                 .build();
             list_box_ref.append(&empty_row);
 
             if let Some(root) = page_ref.root() {
                 if let Some(adw_win) = root.downcast_ref::<libadwaita::PreferencesWindow>() {
-                    adw_win.add_toast(libadwaita::Toast::new("History cleared"));
+                    adw_win.add_toast(libadwaita::Toast::new("履歴を削除しました"));
                 }
             }
         }

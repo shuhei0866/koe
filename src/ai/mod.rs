@@ -151,6 +151,30 @@ pub fn create_processor(
     }
 }
 
+/// Stands in for an AI that is not set up yet (for example no API key), so
+/// Koe still starts and inserts the dictionary-corrected transcript.
+pub struct Unconfigured(pub String);
+
+#[async_trait]
+impl TextProcessor for Unconfigured {
+    async fn process(
+        &self,
+        _raw_text: &str,
+        _context: &WindowContext,
+        _dictionary: &Dictionary,
+        _memory_context: &str,
+    ) -> Result<ProcessResult> {
+        anyhow::bail!("AI is not set up: {}", self.0)
+    }
+
+    async fn consolidate_memory(
+        &self,
+        _memory_content: &str,
+    ) -> Result<Option<ConsolidationResult>> {
+        Ok(None)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

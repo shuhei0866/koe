@@ -25,12 +25,12 @@ pub enum AccountStatus {
 impl AccountStatus {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Connected => "Using ChatGPT plan",
-            Self::SignedOut => "Disconnected",
-            Self::PermissionNeeded => "ChatGPT plan usage needs permission",
-            Self::UsageLimit => "ChatGPT usage limit reached",
-            Self::SignInRequired => "Sign in to ChatGPT again",
-            Self::Restricted => "ChatGPT plan usage is restricted",
+            Self::Connected => "ChatGPTの利用枠を使用中",
+            Self::SignedOut => "未接続",
+            Self::PermissionNeeded => "ChatGPTの利用枠を使う許可が必要です",
+            Self::UsageLimit => "ChatGPTの利用枠の上限に達しました",
+            Self::SignInRequired => "ChatGPTにもう一度ログインしてください",
+            Self::Restricted => "ChatGPTの利用枠が制限されています",
         }
     }
 
