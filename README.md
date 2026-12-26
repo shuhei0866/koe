@@ -8,6 +8,8 @@
 
 **Ubuntu で使える、日本語のための AI 音声入力・リアルタイム文字起こし。**
 
+Japanese voice dictation for Ubuntu on GNOME Wayland: Whisper transcribes, then an LLM (Ollama, Claude or ChatGPT) cleans up the text.
+
 > 🎤 ホットキーを押して話す → リアルタイム文字起こし → AI が文章に整える → 今のアプリに入力される
 
 ![「ラストのデーモンで、ウェイランドのポータルまわりのエラー処理を見直して…」と話すと、Claude Code に「Rustのデーモンで、Waylandのポータル周りのエラー処理を見直して、テストも足しておいて。」と入力されるデモ](assets/demo.gif)
