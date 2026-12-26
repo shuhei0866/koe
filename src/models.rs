@@ -106,12 +106,19 @@ impl ModelFile {
         dir.join(format!("{}.part", self.file_name))
     }
 
-    /// Delete an interrupted download.
-    pub fn discard_partial(&self) -> std::io::Result<()> {
-        match std::fs::remove_file(self.part_path(&model_dir())) {
-            Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
+    /// Delete an interrupted download, unless another window is resuming it.
+    pub fn discard_partial(&self) -> Result<(), DownloadError> {
+        self.discard_partial_in(&model_dir())
+    }
+
+    fn discard_partial_in(&self, dir: &Path) -> Result<(), DownloadError> {
+        let path = self.part_path(dir);
+        let part = match File::open(&path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            opened => opened?,
+        };
+        lock(&part)?;
+        Ok(std::fs::remove_file(path)?)
     }
 
     /// Free disk space a download still needs.
@@ -224,6 +231,15 @@ pub async fn install(
     download(&client, model, &dir, cancel, on_progress).await
 }
 
+/// Claim a partial file, so that only one window works on it at a time.
+fn lock(part: &File) -> Result<(), DownloadError> {
+    match part.try_lock() {
+        Ok(()) => Ok(()),
+        Err(std::fs::TryLockError::WouldBlock) => Err(DownloadError::Busy),
+        Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
 async fn download(
     client: &reqwest::Client,
     model: &ModelFile,
@@ -239,11 +255,7 @@ async fn download(
         .create(true)
         .truncate(false)
         .open(&part_path)?;
-    match part.try_lock() {
-        Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => return Err(DownloadError::Busy),
-        Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
-    }
+    lock(&part)?;
     let result = fill(client, model, dir, &mut part, cancel, on_progress).await;
     // Closing the file is not enough: a child process being spawned at this
     // moment holds a copy, and an immediate resume would find it locked.
@@ -523,6 +535,11 @@ mod tests {
         let other = File::create(model.part_path(&dir.0)).unwrap();
         other.lock().unwrap();
         assert_eq!(fetch(&model, &dir.0).await, Err(DownloadError::Busy));
+        assert_eq!(model.discard_partial_in(&dir.0), Err(DownloadError::Busy));
+        other.unlock().unwrap();
+        assert_eq!(model.discard_partial_in(&dir.0), Ok(()));
+        assert!(!model.part_path(&dir.0).exists());
+        assert_eq!(model.discard_partial_in(&dir.0), Ok(()));
     }
 
     #[test]

@@ -36,6 +36,8 @@ fn read_model_selection(combo: &libadwaita::ComboRow, custom: &libadwaita::Entry
 
 /// All widget handles needed to read settings on save.
 struct Widgets {
+    /// The file the window was filled from; a daemon started here reads it too.
+    config_file: std::path::PathBuf,
     input_config: InputConfig,
     // Not editable in the UI yet; carried over so saving keeps it.
     claude_base_url: Option<String>,
@@ -126,7 +128,9 @@ impl Widgets {
 /// `setup` is set in the first-run window: it opens on the Recognition page and
 /// turns true when the user asks to start Koe.
 pub fn build(app: &libadwaita::Application, setup: Option<Rc<Cell<bool>>>) {
-    let config = Config::load().unwrap_or_else(|_| default_config());
+    // A file that is not a Koe config is never the place to save to.
+    let (config, config_file) =
+        Config::load_with_path().unwrap_or_else(|_| (default_config(), Config::config_path()));
 
     let window = libadwaita::PreferencesWindow::builder()
         .application(app)
@@ -175,6 +179,7 @@ pub fn build(app: &libadwaita::Application, setup: Option<Rc<Cell<bool>>>) {
         .clone()
         .unwrap_or_else(default_claude_config);
     let widgets = Rc::new(Widgets {
+        config_file,
         input_config: config.input.clone(),
         claude_base_url: claude_config.base_url,
         hotkey_mode,
@@ -231,12 +236,12 @@ pub fn build(app: &libadwaita::Application, setup: Option<Rc<Cell<bool>>>) {
 
 fn save_from_widgets(widgets: &Widgets, window: Option<&libadwaita::PreferencesWindow>) -> bool {
     let mut config = widgets.read_config();
-    let path = Config::config_path();
+    let path = &widgets.config_file;
     // Preserve fields not exposed in the UI (e.g. context_enabled, limits)
-    if let Ok(existing) = Config::load_from(&path) {
+    if let Ok(existing) = Config::load_from(path) {
         config = preserve_unexposed_config(config, existing);
     }
-    match config.save(&path) {
+    match config.save(path) {
         Ok(()) => {
             // Notify daemon to reload (ignore errors — daemon may not be running)
             let _ = crate::ipc::client::reload_config();

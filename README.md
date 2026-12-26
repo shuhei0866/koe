@@ -119,8 +119,8 @@ desktop-file-install --dir="$HOME/.local/share/applications" \
 
 | モデル | 大きさ | 向いている PC |
 |---|---|---|
-| 高精度（large-v3） | 3.1 GB | GPU がある |
-| 軽量（large-v3-turbo 量子化版） | 574 MB | GPU がない（CPU 内蔵の GPU だけの場合も） |
+| 高精度（large-v3） | 3.1 GB | GPU があり、GPU のメモリが 4 GB ほど空いている |
+| 軽量（large-v3-turbo 量子化版） | 574 MB | GPU がない、CPU 内蔵の GPU だけ、または GPU のメモリの空きが足りない |
 
 どちらも Hugging Face から取得し、配布元の SHA-256 と一致したファイルだけを使います。無音を取り除く VAD のモデル（0.9 MB）も一緒に入ります。
 

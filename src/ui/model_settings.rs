@@ -277,7 +277,7 @@ impl Panel {
                 let result = MODELS[index].file.discard_partial();
                 panel
                     .error
-                    .replace(result.err().map(|error| (index, error.into())));
+                    .replace(result.err().map(|error| (index, error)));
                 panel.render();
             });
         }
@@ -621,7 +621,10 @@ impl Panel {
                 }
                 _ => "もう一度ダウンロードしてください".to_string(),
             };
-            return Some(Status::warning(error.to_string(), subtitle));
+            let mut status = Status::warning(error.to_string(), subtitle);
+            // Another model may work even though this download failed.
+            status.start = usable && !daemon_is_running();
+            return Some(status);
         }
         match &*self.launch.borrow() {
             Launch::Starting => {

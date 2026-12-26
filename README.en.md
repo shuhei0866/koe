@@ -275,7 +275,7 @@ The binding GNOME stores for Koe is visible with `dconf dump /org/gnome/settings
 
 ### Download Whisper Model
 
-When Koe starts without a model, it opens a download screen. To add or switch models later, use the 「音声認識」 (recognition) page of `koe settings`. Koe offers large-v3 (3.1 GB, for PCs with a GPU) and a quantized large-v3-turbo (574 MB, for PCs without one), checks the SHA-256 of the file, and installs the VAD model along with it.
+When Koe starts without a model, it opens a download screen. To add or switch models later, use the 「音声認識」 (recognition) page of `koe settings`. Koe offers large-v3 (3.1 GB, for PCs with a separate GPU and about 4 GB of free GPU memory) and a quantized large-v3-turbo (574 MB, for the rest), checks the SHA-256 of the file, and installs the VAD model along with it.
 
 To place the files yourself, for example on a machine without network access:
 
