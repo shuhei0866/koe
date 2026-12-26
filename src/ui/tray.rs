@@ -1,5 +1,5 @@
 use ksni::menu::StandardItem;
-use ksni::{Handle, Tray, TrayMethods};
+use ksni::{Handle, OfflineReason, Tray, TrayMethods};
 
 pub struct KoeTray {
     pub current_icon: String,
@@ -36,6 +36,15 @@ impl Tray for KoeTray {
                 icon_pixmap: Vec::new(),
             }
         }
+    }
+
+    fn watcher_online(&self) {
+        tracing::info!("System tray available; showing the icon");
+    }
+
+    fn watcher_offline(&self, reason: OfflineReason) -> bool {
+        tracing::info!("No system tray right now; waiting for one ({reason:?})");
+        true
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
@@ -114,6 +123,9 @@ pub async fn update_tray_icon(handle: &Handle<KoeTray>, state: &str) {
 }
 
 /// Start the system tray icon and return the handle for dynamic updates.
+///
+/// GNOME takes the tray away while the screen is locked, so Koe may start
+/// before there is one. The icon then appears as soon as the tray does.
 pub async fn start_tray(
     shutdown_tx: tokio::sync::watch::Sender<bool>,
 ) -> Result<Handle<KoeTray>, ksni::Error> {
@@ -122,8 +134,8 @@ pub async fn start_tray(
         is_meeting_recording: false,
         shutdown_tx,
     };
-    let handle = tray.spawn().await?;
-    tracing::info!("System tray started");
+    let handle = tray.assume_sni_available(true).spawn().await?;
+    tracing::info!("System tray service started");
     Ok(handle)
 }
 
@@ -213,5 +225,36 @@ mod tests {
         let tt = tray.tool_tip();
         assert!(tt.title.contains("会議録音中"));
         assert!(!tt.description.is_empty());
+    }
+
+    /// Stands in for the tray of the desktop and reports who registers.
+    struct Watcher(tokio::sync::mpsc::UnboundedSender<String>);
+
+    #[zbus::interface(name = "org.kde.StatusNotifierWatcher")]
+    impl Watcher {
+        fn register_status_notifier_item(&self, service: String) {
+            let _ = self.0.send(service);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a D-Bus session without a tray: dbus-run-session cargo test tray -- --ignored"]
+    async fn icon_appears_when_the_tray_starts_after_koe() {
+        let handle = start_tray(make_shutdown_tx()).await.unwrap();
+        update_tray_icon(&handle, "Recording").await;
+
+        let (seen, mut registered) = tokio::sync::mpsc::unbounded_channel();
+        let _tray = zbus::connection::Builder::session()
+            .serve_at("/StatusNotifierWatcher", Watcher(seen))
+            .name("org.kde.StatusNotifierWatcher")
+            .build()
+            .await
+            .unwrap();
+
+        let item = tokio::time::timeout(std::time::Duration::from_secs(5), registered.recv())
+            .await
+            .expect("the icon was not registered");
+        assert!(item.is_some());
+        handle.shutdown().await;
     }
 }
