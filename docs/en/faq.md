@@ -59,7 +59,7 @@ Yes. Koe types into whichever app has focus, so it works in terminals (including
 
 ### Does the hotkey work no matter which app is in front?
 
-Yes. Koe's shortcut is global, so the same key starts recording whichever window has focus. The default key is right Super. You can choose push-to-talk (record while held) or toggle (press to start and stop).
+Yes. Koe's shortcut is global, so the same key starts recording whichever window has focus. The default key is F9. On GNOME Wayland you can change it in Settings → Keyboard → View and Customize Shortcuts. You can choose push-to-talk (record while held) or toggle (press to start and stop).
 
 ### Does Koe handle non-ASCII and multi-line text?
 
@@ -157,7 +157,9 @@ systemctl --user restart xdg-desktop-portal-gnome xdg-desktop-portal
 systemctl --user restart koe
 ```
 
-Do not restart `xdg-desktop-portal` alone: the shortcut registers successfully but key presses stop reaching Koe. See [Troubleshooting](https://github.com/shuhei0866/koe/blob/main/README.en.md#troubleshooting-gnome-wayland) for each symptom.
+Do not restart `xdg-desktop-portal` alone: the shortcut registers successfully but key presses stop reaching Koe.
+
+If you installed v0.20.0 or earlier and still use right Super, GNOME takes that key for the Activities overview, so recording never starts. In GNOME Settings → Keyboard → View and Customize Shortcuts, change the Koe key to F9 or another ordinary key. See [Troubleshooting](https://github.com/shuhei0866/koe/blob/main/README.en.md#troubleshooting-gnome-wayland) for each symptom.
 
 ## More
 

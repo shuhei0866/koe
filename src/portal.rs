@@ -506,6 +506,77 @@ impl ShortcutState {
     }
 }
 
+/// Keys that GNOME cannot use as a voice shortcut on their own: it either keeps
+/// them for itself (Super opens the overview) or never reports their release.
+const MODIFIER_KEYS: [&str; 11] = [
+    "Super_L",
+    "Super_R",
+    "Alt_L",
+    "Alt_R",
+    "Control_L",
+    "Control_R",
+    "Shift_L",
+    "Shift_R",
+    "Meta_L",
+    "Meta_R",
+    "ISO_Level3_Shift",
+];
+
+/// The modifier key a shortcut ends in, read from the portal's description of
+/// the bound trigger ("Press Super_R", 「Super_R を押す」). The description is
+/// localized, but the key name inside it is not. Modifiers held with another key
+/// are written differently (`<Super>`), so they do not match.
+fn modifier_trigger(description: &str) -> Option<&'static str> {
+    MODIFIER_KEYS
+        .into_iter()
+        .find(|key| description.contains(key))
+}
+
+/// Tell the user, once per run, that the bound key cannot work on GNOME.
+///
+/// GNOME stores the key at the first registration and ignores later changes to
+/// Koe's config, so only the user can change it, in GNOME Settings.
+fn warn_about_modifier_key(connection: &zbus::Connection, key: &'static str) {
+    static WARNED: std::sync::Once = std::sync::Once::new();
+    WARNED.call_once(|| {
+        tracing::warn!(
+            "The desktop bound voice input to {key} alone, which GNOME cannot use: recording \
+             will not start, or will not stop. Pick another key, such as F9, in GNOME Settings \
+             > Keyboard > View and Customize Shortcuts"
+        );
+        let connection = connection.clone();
+        tokio::spawn(async move {
+            let body = format!(
+                "今のキー（{key}）では、録音が始まらないか、止まらなくなります。GNOME の「設定」→\
+                 「キーボード」→「ショートカットの表示とカスタマイズ」で、F9 などに変えてください。"
+            );
+            let sent = tokio::time::timeout(
+                Duration::from_secs(2),
+                connection.call_method(
+                    Some("org.freedesktop.Notifications"),
+                    "/org/freedesktop/Notifications",
+                    Some("org.freedesktop.Notifications"),
+                    "Notify",
+                    &(
+                        "Koe",
+                        0u32,
+                        "audio-input-microphone",
+                        "Koe — 録音のキーを変えてください",
+                        body,
+                        Vec::<String>::new(),
+                        HashMap::<String, zbus::Variant>::new(),
+                        -1i32,
+                    ),
+                ),
+            )
+            .await;
+            if !matches!(sent, Ok(Ok(_))) {
+                tracing::debug!("Could not show the shortcut key notification");
+            }
+        });
+    });
+}
+
 fn preferred_trigger(key: &str) -> &str {
     match key {
         "ScrollLock" => "Scroll_Lock",
@@ -611,11 +682,21 @@ async fn shortcut_events(
     let shortcuts = [
         NewShortcut::new(SHORTCUT_ID, "音声入力を録音").preferred_trigger(preferred_trigger(key))
     ];
-    portal
+    let bound = portal
         .bind_shortcuts(session, &shortcuts, None, BindShortcutsOptions::default())
         .await?
         .response()?;
     tracing::info!("Wayland voice shortcut ready");
+    if is_gnome() {
+        let modifier = bound
+            .shortcuts()
+            .iter()
+            .filter(|shortcut| shortcut.id() == SHORTCUT_ID)
+            .find_map(|shortcut| modifier_trigger(shortcut.trigger_description()));
+        if let Some(key) = modifier {
+            warn_about_modifier_key(conn, key);
+        }
+    }
     *ready = true;
     let mut state = ShortcutState::default();
     let reason: anyhow::Error = loop {
@@ -1123,6 +1204,21 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("control"));
+    }
+    #[test]
+    fn a_modifier_bound_on_its_own_is_recognized() {
+        assert_eq!(modifier_trigger("Press Super_R"), Some("Super_R"));
+        assert_eq!(modifier_trigger("Super_R を押す"), Some("Super_R"));
+        assert_eq!(modifier_trigger("Press Alt_R"), Some("Alt_R"));
+        assert_eq!(modifier_trigger("Press F9"), None);
+        assert_eq!(modifier_trigger("Press Scroll_Lock"), None);
+        assert_eq!(modifier_trigger("Press <Super>r"), None);
+        assert_eq!(modifier_trigger("Press <Control><Alt>space"), None);
+        assert_eq!(modifier_trigger(""), None);
+        assert_eq!(
+            modifier_trigger(preferred_trigger(crate::config::DEFAULT_HOTKEY_KEY)),
+            None
+        );
     }
     #[test]
     fn push_to_talk_has_one_start_and_one_stop() {

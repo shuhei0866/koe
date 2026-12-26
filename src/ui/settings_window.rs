@@ -282,7 +282,7 @@ fn default_config() -> Config {
         },
         hotkey: HotkeyConfig {
             mode: HotkeyMode::PushToTalk,
-            key: "Super_R".to_string(),
+            key: crate::config::DEFAULT_HOTKEY_KEY.to_string(),
         },
         input: InputConfig {
             method: "direct_type".to_string(),
@@ -317,6 +317,11 @@ fn build_general_page(
     let hotkey_group = libadwaita::PreferencesGroup::builder()
         .title("Hotkey")
         .build();
+    if crate::portal::is_wayland() {
+        hotkey_group.set_description(Some(
+            "On GNOME, change a registered key in Settings → Keyboard → View and Customize Shortcuts",
+        ));
+    }
 
     let mode_row = libadwaita::ComboRow::builder()
         .title("Mode")

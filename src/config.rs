@@ -427,8 +427,11 @@ fn default_ollama_model() -> String {
 fn default_hotkey_mode() -> HotkeyMode {
     HotkeyMode::PushToTalk
 }
+/// GNOME keeps the Super keys for the Activities overview and never reports the
+/// release of a modifier-only shortcut, so the default is an ordinary key.
+pub const DEFAULT_HOTKEY_KEY: &str = "F9";
 fn default_hotkey_key() -> String {
-    "Super_R".to_string()
+    DEFAULT_HOTKEY_KEY.to_string()
 }
 fn default_input_method() -> String {
     "direct_type".to_string()
@@ -749,7 +752,7 @@ mod tests {
             },
             hotkey: HotkeyConfig {
                 mode: HotkeyMode::PushToTalk,
-                key: "Super_R".to_string(),
+                key: DEFAULT_HOTKEY_KEY.to_string(),
             },
             input: InputConfig {
                 method: "direct_type".to_string(),
@@ -808,7 +811,7 @@ api_key_env = "ANTHROPIC_API_KEY"
         let config: Config = toml::from_str(toml_str).unwrap();
         // Defaults should be applied
         assert_eq!(config.hotkey.mode, HotkeyMode::PushToTalk);
-        assert_eq!(config.hotkey.key, "Super_R");
+        assert_eq!(config.hotkey.key, "F9");
         assert_eq!(config.ai.claude.unwrap().model, "claude-sonnet-5-5");
         assert_eq!(config.input.method, "direct_type");
         // feedback should have defaults
