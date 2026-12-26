@@ -2,7 +2,7 @@
 Description=Koe - Japanese voice input for Ubuntu
 After=graphical-session.target
 PartOf=graphical-session.target
-# Stop retrying when Koe keeps failing (e.g. no Whisper model downloaded yet)
+# Stop retrying when Koe keeps failing (e.g. a broken config file)
 StartLimitIntervalSec=60
 StartLimitBurst=5
 

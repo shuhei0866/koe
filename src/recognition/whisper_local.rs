@@ -184,9 +184,37 @@ fn count_physical_cores(cpuinfo: &str) -> usize {
     cores.len()
 }
 
-/// Free memory of the GPU whisper.cpp picks for `gpu_device`, using the same
-/// selection rule as `whisper_backend_init_gpu` (count GPU and iGPU devices).
+/// The GPU whisper.cpp would use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GpuInfo {
+    pub free_bytes: usize,
+    /// Built into the CPU; shares the main memory and is much slower.
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
+    pub integrated: bool,
+}
+
+impl GpuInfo {
+    /// Whether whisper would run a model of this file size on the GPU.
+    #[cfg(feature = "gui")]
+    pub fn fits(&self, model_bytes: u64) -> bool {
+        self.free_bytes as u64 >= model_bytes.saturating_add(GPU_STATE_HEADROOM_BYTES as u64)
+    }
+}
+
+/// The GPU used with the default parameters, or `None` without a usable one.
+/// Starts the GPU backend on the first call, so keep it off the UI thread.
+#[cfg(feature = "gui")]
+pub fn default_gpu() -> Option<GpuInfo> {
+    gpu_info(WhisperContextParameters::default().gpu_device)
+}
+
 fn gpu_free_bytes(gpu_device: i32) -> Option<usize> {
+    gpu_info(gpu_device).map(|gpu| gpu.free_bytes)
+}
+
+/// The GPU whisper.cpp picks for `gpu_device`, using the same selection rule
+/// as `whisper_backend_init_gpu` (count GPU and iGPU devices).
+fn gpu_info(gpu_device: i32) -> Option<GpuInfo> {
     use whisper_rs_sys::{
         ggml_backend_dev_count, ggml_backend_dev_get, ggml_backend_dev_memory,
         ggml_backend_dev_type, ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU as GPU,
@@ -195,8 +223,8 @@ fn gpu_free_bytes(gpu_device: i32) -> Option<usize> {
 
     let target = usize::try_from(gpu_device).ok()?;
     let mut seen = 0usize;
-    // SAFETY: the ggml device registry is initialized by loading the model and
-    // these calls only read device properties.
+    // SAFETY: ggml creates its device registry on first use, and these calls
+    // only read device properties.
     unsafe {
         for i in 0..ggml_backend_dev_count() {
             let dev = ggml_backend_dev_get(i);
@@ -210,7 +238,10 @@ fn gpu_free_bytes(gpu_device: i32) -> Option<usize> {
             if seen == target {
                 let (mut free, mut total) = (0usize, 0usize);
                 ggml_backend_dev_memory(dev, &mut free, &mut total);
-                return Some(free);
+                return Some(GpuInfo {
+                    free_bytes: free,
+                    integrated: kind == IGPU,
+                });
             }
             seen += 1;
         }

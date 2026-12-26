@@ -9,7 +9,7 @@ permalink: /en/faq/
 
 Koe is an open-source AI voice input app for Ubuntu. Hold a key and speak: Whisper transcribes, an LLM cleans the transcript into written text, and Koe types it into the app you are using. It is built for Japanese first and works with other languages.
 
-This page describes Koe 0.20.1 (December 2026). [日本語]({{ '/faq/' | relative_url }}) | [README](https://github.com/shuhei0866/koe/blob/main/README.en.md) | [Download](https://github.com/shuhei0866/koe/releases/latest)
+This page describes Koe 0.21.0 (December 2026). [日本語]({{ '/faq/' | relative_url }}) | [README](https://github.com/shuhei0866/koe/blob/main/README.en.md) | [Download](https://github.com/shuhei0866/koe/releases/latest)
 
 ## What Koe is
 
@@ -41,11 +41,11 @@ Only Ubuntu 26.04 with GNOME on Wayland on x86_64 has been verified. Other Ubunt
 
 ### Can I use Koe without a GPU?
 
-Yes. Without a GPU, Koe runs speech recognition on the CPU. The default model (large-v3) is slow on a CPU, so you can configure a lighter model for CPU use. If local recognition is too heavy for your machine, you can switch recognition alone to the OpenAI transcription API. With a GPU, Koe uses it through Vulkan.
+Yes. Without a GPU, Koe runs speech recognition on the CPU. The default model (large-v3) is slow on a CPU, so a lighter 574 MB model is also available. The first screen checks for a GPU and marks the one that suits your machine. If local recognition is too heavy for your machine, you can switch recognition alone to the OpenAI transcription API. With a GPU, Koe uses it through Vulkan.
 
 ### Which Whisper model should I use?
 
-With a GPU, the documented choice is large-v3. Koe loads Whisper models in whisper.cpp (ggml) format, and for CPU use you can point it at a lighter model such as a quantized large-v3-turbo. You download the model files yourself, so you can copy them onto a machine with no network access. Non-Whisper models such as Parakeet are not supported.
+With a GPU, use the high-accuracy large-v3 (3.1 GB); without one, use the lighter quantized large-v3-turbo (574 MB). Koe downloads either with one button, and you can switch later. Other Whisper models in whisper.cpp (ggml) format work too if you point Koe at the file, and you can copy files onto a machine with no network access. Non-Whisper models such as Parakeet are not supported.
 
 ### Which microphone does Koe use?
 
@@ -93,7 +93,7 @@ Yes. Koe has a term dictionary where you declare "misrecognized → correct" pai
 
 ### Does Koe avoid Whisper typing sentences when I said nothing?
 
-Yes. Koe removes silence with Silero VAD before recognition, which prevents Whisper from inventing text for a silent recording. You need to download the VAD model.
+Yes. Koe removes silence with Silero VAD before recognition, which prevents Whisper from inventing text for a silent recording. The VAD model is installed together with the Whisper model when you download it from Koe.
 
 ### Does Koe work for languages other than Japanese?
 
@@ -101,7 +101,7 @@ Yes. The recognition language is a config setting and can be any language Whispe
 
 ### Can I point the LLM cleanup at my own Ollama server or an API gateway?
 
-Yes. For Ollama you set the host address and the model, and for the Claude API you can change the base URL to an internal gateway. The cleanup engine is one of Claude, ChatGPT or Ollama; there is currently no setting to turn cleanup off.
+Yes. For Ollama you set the host address and the model, and for the Claude API you can change the base URL to an internal gateway. The cleanup engine is one of Claude, ChatGPT or Ollama; there is currently no setting to turn cleanup off. When cleanup is not available, for example without an API key, Koe types the transcript with only the dictionary applied.
 
 ## Privacy
 
@@ -134,7 +134,7 @@ No. Dictation audio is not saved. The history keeps only the raw transcript and 
 
 ### How do I install Koe?
 
-Download the .deb from [Releases](https://github.com/shuhei0866/koe/releases/latest) and install it with `sudo apt install ./koe_*_amd64.deb`. It brings the required libraries, a systemd user unit, dictionaries and the GNOME Shell extension. Then download a Whisper model. There is no Flatpak, Snap or PPA. A pre-built binary (tar.gz) and building from source are also supported. See the [README](https://github.com/shuhei0866/koe/blob/main/README.en.md#your-first-sentence).
+Download the .deb from [Releases](https://github.com/shuhei0866/koe/releases/latest) and install it with `sudo apt install ./koe_*_amd64.deb`. It brings the required libraries, a systemd user unit, dictionaries and the GNOME Shell extension. Open Koe from the app list to download a Whisper model with one button. The settings window is in Japanese. There is no Flatpak, Snap or PPA. A pre-built binary (tar.gz) and building from source are also supported. See the [README](https://github.com/shuhei0866/koe/blob/main/README.en.md#your-first-sentence).
 
 ### Can I use my ChatGPT subscription? Do I need an API key?
 
@@ -142,7 +142,7 @@ With a ChatGPT plan you need no API key. Choose ChatGPT as the cleanup engine in
 
 ### Can Koe start automatically at login?
 
-Yes. If you installed the .deb, run `systemctl --user enable --now koe`. Download the models before enabling it.
+Yes. If you installed the .deb, run `systemctl --user enable --now koe`.
 
 ### Can I stop the permission dialog from coming back?
 

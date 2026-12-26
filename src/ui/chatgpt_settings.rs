@@ -44,24 +44,24 @@ pub fn install(
 ) {
     let group = libadwaita::PreferencesGroup::builder()
         .title("ChatGPT")
-        .description("Use your ChatGPT plan to format text transcribed by local Whisper.")
+        .description("このPCのWhisperで文字にした文章を、ChatGPTの契約の利用枠で整えます。")
         .build();
     let accounts = libadwaita::ComboRow::builder()
-        .title("Account")
-        .tooltip_text("Choose a saved ChatGPT account or add another account or workspace")
+        .title("アカウント")
+        .tooltip_text("保存済みのアカウントを選ぶか、別のアカウントやワークスペースを追加します")
         .build();
-    let status = libadwaita::ActionRow::builder().title("Connection").build();
-    let models = libadwaita::ComboRow::builder().title("Model").build();
+    let status = libadwaita::ActionRow::builder().title("接続").build();
+    let models = libadwaita::ComboRow::builder().title("モデル").build();
 
     let buttons = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     buttons.set_margin_start(12);
     buttons.set_margin_end(12);
     buttons.set_margin_top(8);
     buttons.set_margin_bottom(8);
-    let sign_in = gtk4::Button::with_label("Continue with ChatGPT");
+    let sign_in = gtk4::Button::with_label("ChatGPTで続ける");
     sign_in.add_css_class("suggested-action");
-    let activate = gtk4::Button::with_label("Use this account");
-    let disconnect = gtk4::Button::with_label("Disconnect");
+    let activate = gtk4::Button::with_label("このアカウントを使う");
+    let disconnect = gtk4::Button::with_label("切断");
     for button in [&sign_in, &activate, &disconnect] {
         buttons.append(button);
     }
@@ -72,12 +72,12 @@ pub fn install(
         .build();
 
     let usage = libadwaita::ActionRow::builder()
-        .title("ChatGPT plan usage")
+        .title("ChatGPTの利用枠")
         .build();
-    let manage = gtk4::LinkButton::with_label("https://chatgpt.com/settings/usage", "Manage usage");
-    let refresh = gtk4::Button::with_label("Refresh");
-    refresh.set_tooltip_text(Some("Refresh connection status and available models"));
-    let resume = gtk4::Button::with_label("Resume formatting");
+    let manage = gtk4::LinkButton::with_label("https://chatgpt.com/settings/usage", "使用量を見る");
+    let refresh = gtk4::Button::with_label("更新");
+    refresh.set_tooltip_text(Some("接続の状態と使えるモデルを確認し直します"));
+    let resume = gtk4::Button::with_label("整形を再開");
     for button in [
         refresh.upcast_ref::<gtk4::Widget>(),
         resume.upcast_ref(),
@@ -224,17 +224,17 @@ impl Panel {
             matches!((selected, active), (Some(s), Some(a)) if s.client_id == a.client_id);
         self.accounts.set_subtitle(
             &active
-                .map(|account| format!("Active: {}", account.label))
+                .map(|account| format!("使用中: {}", account.label))
                 .unwrap_or_default(),
         );
         let active_status = active.map(|account| account.status);
         let local_whisper = self.local_whisper.get();
         self.status.set_subtitle(if !local_whisper {
-            "Select Whisper Local on the Recognition page"
+            "「音声認識」のページでWhisperを選んでください"
         } else if let Some(account) = selected.filter(|_| !selected_active) {
             account.status.label()
         } else {
-            active_status.map_or("Disconnected", AccountStatus::label)
+            active_status.map_or("未接続", AccountStatus::label)
         });
         let ready = !self.busy.get();
         let usable = active_status == Some(AccountStatus::Connected);
@@ -269,9 +269,9 @@ impl Panel {
             return;
         }
         let progress = if matches!(action, Action::SignIn(_)) {
-            "Waiting for you to finish in your browser…"
+            "ブラウザーでの操作を待っています…"
         } else {
-            "Checking ChatGPT…"
+            "ChatGPTを確認しています…"
         };
         let selected = self.selected();
         let switch_selection = matches!(
@@ -320,7 +320,7 @@ impl Panel {
                     panel.render_buttons();
                     panel
                         .status
-                        .set_subtitle("Could not check the ChatGPT connection");
+                        .set_subtitle("ChatGPTの接続を確認できませんでした");
                 }
             }
         });
@@ -343,7 +343,7 @@ impl Panel {
             .iter()
             .map(|account| account.label.as_str())
             .collect();
-        labels.push("Add account");
+        labels.push("アカウントを追加");
         self.accounts
             .set_model(Some(&gtk4::StringList::new(&labels)));
         self.accounts.set_selected(index as u32);
@@ -384,10 +384,10 @@ impl Panel {
         };
         let dialog = libadwaita::MessageDialog::new(
             Some(&window),
-            Some("You’re using your ChatGPT plan"),
-            Some("Koe uses your ChatGPT plan to format text transcribed by local Whisper. You can review or change usage in ChatGPT settings."),
+            Some("ChatGPTの利用枠を使います"),
+            Some("このPCのWhisperで文字にした文章を、ChatGPTの契約の利用枠で整えます。使用量はChatGPTの設定で確認・変更できます。"),
         );
-        dialog.add_response("ok", "Got it");
+        dialog.add_response("ok", "OK");
         dialog.set_default_response(Some("ok"));
         dialog.set_close_response("ok");
         dialog.present();

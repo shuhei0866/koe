@@ -219,11 +219,11 @@ impl DbusEmitter {
                 )
                 .await?;
                 let action = if pasted {
-                    "Used dictionary-corrected text."
+                    "辞書だけを適用した文章を入力しました。"
                 } else {
-                    "Could not paste dictionary-corrected text."
+                    "辞書だけを適用した文章を貼り付けられませんでした。"
                 };
-                let body = format!("{problem}. {action} See Settings → AI.");
+                let body = format!("{problem}。{action}設定画面の「AI」を確認してください。");
                 let _: u32 = proxy
                     .call(
                         "Notify",

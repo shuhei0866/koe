@@ -439,10 +439,20 @@ pub async fn run_daemon(mut config: config::Config, cli_no_context: bool) -> Res
     let mut vad = load_vad(&config.vad);
 
     // Initialize AI processor
-    let mut processor = ai::create_processor(&config.ai, config.limits.max_api_response_bytes)
-        .context("creating AI processor")?;
+    // Without an API key Koe still types what was recognized. The key may also
+    // become readable later (keyring unlocked, key added), so retry per input.
+    let (mut processor, mut ai_ready): (Box<dyn ai::TextProcessor>, bool) =
+        match ai::create_processor(&config.ai, config.limits.max_api_response_bytes) {
+            Ok(processor) => {
+                tracing::info!("AI processor ready: {:?}", config.ai.engine);
+                (processor, true)
+            }
+            Err(e) => {
+                tracing::warn!("AI formatting is off until it is set up: {:#}", e);
+                (Box::new(ai::Unconfigured(format!("{e:#}"))), false)
+            }
+        };
     let mut processing_engine = config.ai.engine.clone();
-    tracing::info!("AI processor ready: {:?}", processing_engine);
 
     // Initialize audio recorder
     let mut recorder = audio::AudioRecorder::new().context("creating audio recorder")?;
@@ -960,6 +970,7 @@ pub async fn run_daemon(mut config: config::Config, cli_no_context: bool) -> Res
                     ) {
                         Ok(new_processor) => {
                             processor = new_processor;
+                            ai_ready = true;
                             processing_engine = new_config.ai.engine.clone();
                             tracing::info!("AI processor reloaded: {:?}", new_config.ai.engine);
                         }
@@ -1198,6 +1209,17 @@ pub async fn run_daemon(mut config: config::Config, cli_no_context: bool) -> Res
                                     } else {
                                         Ok(())
                                     };
+                                    if !ai_ready {
+                                        if let Ok(ready) = ai::create_processor(
+                                            &config.ai,
+                                            config.limits.max_api_response_bytes,
+                                        ) {
+                                            tracing::info!("AI processor ready");
+                                            processor = ready;
+                                            processing_engine = config.ai.engine.clone();
+                                            ai_ready = true;
+                                        }
+                                    }
                                     let result = format_transcript(
                                         &raw_text,
                                         processor.as_ref(),
@@ -1431,6 +1453,25 @@ pub async fn run_daemon(mut config: config::Config, cli_no_context: bool) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn without_an_ai_the_dictionary_corrected_text_is_used() {
+        let mut dictionary = dictionary::Dictionary::load(&[] as &[&str], u64::MAX).unwrap();
+        dictionary
+            .terms
+            .insert("ウブンツ".to_string(), "Ubuntu".to_string());
+        let result = format_transcript(
+            "ウブンツで話しています",
+            &ai::Unconfigured("no key".to_string()),
+            &context::WindowContext::default(),
+            &dictionary,
+            "",
+            Ok(()),
+        )
+        .await;
+        assert_eq!(result.text, "Ubuntuで話しています");
+        assert!(result.fallback.is_some());
+    }
 
     #[test]
     fn punctuation_only_text_has_no_words() {

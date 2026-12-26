@@ -19,48 +19,48 @@ type Outcome<T> = Result<T, Problem>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum Problem {
-    #[error("ChatGPT is disconnected")]
+    #[error("ChatGPTに接続していません")]
     NotConnected,
-    #[error("Sign in to ChatGPT again")]
+    #[error("ChatGPTにもう一度ログインしてください")]
     SignInRequired,
-    #[error("ChatGPT plan usage needs permission")]
+    #[error("ChatGPTの利用枠を使う許可が必要です")]
     PermissionNeeded,
-    #[error("ChatGPT usage limit reached")]
+    #[error("ChatGPTの利用枠の上限に達しました")]
     UsageLimit,
-    #[error("ChatGPT plan usage is restricted for this account or workspace")]
+    #[error("このアカウントかワークスペースでは、ChatGPTの利用枠が制限されています")]
     Restricted,
-    #[error("ChatGPT is temporarily unavailable")]
+    #[error("ChatGPTが一時的に使えません")]
     Unavailable,
-    #[error("ChatGPT is rate limiting requests")]
+    #[error("ChatGPTへの送信が多すぎるため、制限されています")]
     RateLimited,
-    #[error("The ChatGPT request timed out")]
+    #[error("ChatGPTから時間内に返事がありませんでした")]
     Timeout,
-    #[error("ChatGPT formatting was interrupted")]
+    #[error("ChatGPTでの整形が中断されました")]
     Interrupted,
-    #[error("ChatGPT did not return a usable transcript")]
+    #[error("ChatGPTから使える文章が返りませんでした")]
     Failed,
-    #[error("ChatGPT changed a dictionary term")]
+    #[error("ChatGPTが辞書の用語を書き換えました")]
     DictionaryChanged,
-    #[error("The selected ChatGPT model is unavailable. Refresh models in Settings")]
+    #[error("選んだChatGPTのモデルが使えません。設定画面でモデルを更新してください")]
     ModelUnavailable,
-    #[error("ChatGPT formatting requires local Whisper")]
+    #[error("ChatGPTでの整形には、このPCのWhisperでの認識が必要です")]
     LocalWhisperRequired,
-    #[error("ChatGPT formatting was skipped because its settings changed or could not be read")]
+    #[error("設定が変わったか読めなかったため、ChatGPTでの整形を見送りました")]
     SettingsChanged,
-    #[error("The GNOME login keyring is locked or unavailable")]
+    #[error("GNOMEのログインキーリングがロックされているか、使えません")]
     Keyring,
-    #[error("Another ChatGPT account operation is running")]
+    #[error("ChatGPTのアカウントの別の操作が進行中です")]
     Busy,
-    #[error("ChatGPT sign-in could not be verified")]
+    #[error("ChatGPTへのログインを確認できませんでした")]
     InvalidSignIn,
     #[cfg(feature = "gui")]
-    #[error("ChatGPT sign-in permission was declined")]
+    #[error("ChatGPTへのログインが許可されませんでした")]
     ConsentDenied,
     #[cfg(feature = "gui")]
-    #[error("Could not open the ChatGPT browser sign-in")]
+    #[error("ChatGPTのログイン画面をブラウザーで開けませんでした")]
     Browser,
     #[cfg(feature = "gui")]
-    #[error("Disconnected locally. Check ChatGPT Settings to revoke access there")]
+    #[error("このPCでは切断しました。ChatGPT側の許可は、ChatGPTの設定で確認してください")]
     RevocationUnconfirmed,
 }
 

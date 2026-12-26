@@ -30,7 +30,7 @@ impl Tray for KoeTray {
             }
         } else {
             ksni::ToolTip {
-                title: "koe - Voice Input".to_string(),
+                title: "koe - 音声入力".to_string(),
                 description: String::new(),
                 icon_name: String::new(),
                 icon_pixmap: Vec::new(),
@@ -68,7 +68,7 @@ impl Tray for KoeTray {
             .into(),
             ksni::MenuItem::Separator,
             StandardItem {
-                label: "Settings...".to_string(),
+                label: "設定…".to_string(),
                 activate: Box::new(|_| {
                     if let Ok(exe) = std::env::current_exe() {
                         let _ = std::process::Command::new(exe).arg("settings").spawn();
@@ -79,7 +79,7 @@ impl Tray for KoeTray {
             .into(),
             ksni::MenuItem::Separator,
             StandardItem {
-                label: "Quit".to_string(),
+                label: "終了".to_string(),
                 activate: Box::new(|this: &mut Self| {
                     let _ = this.shutdown_tx.send(true);
                 }),
@@ -198,7 +198,7 @@ mod tests {
             shutdown_tx: make_shutdown_tx(),
         };
         let tip = tray.tool_tip();
-        assert_eq!(tip.title, "koe - Voice Input");
+        assert_eq!(tip.title, "koe - 音声入力");
     }
 
     #[test]
