@@ -9,7 +9,7 @@ permalink: /en/faq/
 
 Koe is an open-source AI voice input app for Ubuntu. Hold a key and speak: Whisper transcribes, an LLM cleans the transcript into written text, and Koe types it into the app you are using. It is built for Japanese first and works with other languages.
 
-This page describes Koe 0.18.0 (December 2026). [日本語]({{ '/faq/' | relative_url }}) | [README](https://github.com/shuhei0866/koe/blob/main/README.en.md) | [Download](https://github.com/shuhei0866/koe/releases/latest)
+This page describes Koe 0.20.1 (December 2026). [日本語]({{ '/faq/' | relative_url }}) | [README](https://github.com/shuhei0866/koe/blob/main/README.en.md) | [Download](https://github.com/shuhei0866/koe/releases/latest)
 
 ## What Koe is
 
@@ -59,7 +59,7 @@ Yes. Koe types into whichever app has focus, so it works in terminals (including
 
 ### Does the hotkey work no matter which app is in front?
 
-Yes. Koe's shortcut is global, so the same key starts recording whichever window has focus. The default key is F9. On GNOME Wayland you can change it in Settings → Keyboard → View and Customize Shortcuts. You can choose push-to-talk (record while held) or toggle (press to start and stop).
+Yes. Koe's shortcut is global, so the same key starts recording whichever window has focus. The default key is F9. On GNOME Wayland you can change it in Settings → Keyboard → View and Customize Shortcuts. On X11, change it in `koe settings`. You can choose push-to-talk (record while held) or toggle (press to start and stop).
 
 ### Does Koe handle non-ASCII and multi-line text?
 
