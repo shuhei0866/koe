@@ -32,7 +32,7 @@ This guide is for a fresh install on Ubuntu 26.04 with GNOME on Wayland (x86_64)
    - **ChatGPT.** In `koe settings`, choose `Whisper Local` on the `Recognition` page and `ChatGPT` on the `AI` page. Select `Continue with ChatGPT` and authorize ChatGPT plan usage in your browser. Choose an available model and close Settings.
    - **Ollama.** [Install and start Ollama](https://docs.ollama.com/linux) and download a model (for example, `ollama pull qwen2.5:3b`). Open `koe settings`, select `Ollama` as the `AI Post-Processing Engine`, choose that model, and close the window. Both recognition and cleanup run locally.
 3. **Start Koe.** Run `koe` in a terminal while the desktop is unlocked. Allow keyboard and clipboard access (keep "Remember This Selection" ticked so Koe does not ask again) and register the dictation shortcut in the dialogs.
-4. **Try dictating into a text editor.** Focus a blank document, hold the registered key (right Super by default), say 「ラストで音声入力を試しています」 (Japanese is the default recognition language), and release the key. If text appears in the document, the first test worked. The text editor test works with the GNOME Shell extension turned off.
+4. **Try dictating into a text editor.** Focus a blank document, hold the registered key (F9 by default), say 「ラストで音声入力を試しています」 (Japanese is the default recognition language), and release the key. If text appears in the document, the first test worked. The text editor test works with the GNOME Shell extension turned off.
 
 ### Share your trial result
 
@@ -207,6 +207,10 @@ sudo apt install -y libasound2-dev libclang-dev libxkbcommon-dev \
 
 Koe uses the standard GlobalShortcuts and RemoteDesktop/Clipboard portals. Unlock the desktop before the first authorization. At startup, approve keyboard control and clipboard access, then the dictation shortcut, in the desktop dialogs. Koe requests no screen or pointer access and never reads existing clipboard contents. X11 continues to use its existing input backend.
 
+The dictation key starts out as F9. GNOME stores the key you registered, so changing it later in `config.toml` or `koe settings` has no effect. To change it, pick a new key for Koe in GNOME Settings → Keyboard → View and Customize Shortcuts. Do the same if another app needs F9.
+
+Avoid registering Super, Alt, Ctrl or Shift on its own: on GNOME the recording either never starts or cannot be stopped.
+
 "Remember This Selection" is ticked by default in the first dialog. Keep it, and Koe gets its permission back without a dialog after you unlock the screen or restart Koe. Untick it, and Koe asks each time. Koe keeps the remembered permission in `~/.local/share/koe/portal-restore-token`, readable only by you. A program that can read this file may be able to get keyboard access without asking, so do not copy it elsewhere. To stop remembering, delete the file and restart Koe. If you stop Koe's control from the GNOME top bar, Koe also forgets the permission and asks again.
 
 When building from source, install the desktop identity first:
@@ -243,6 +247,7 @@ The desktop portal is two cooperating services: `xdg-desktop-portal` (the front 
 |---|---|
 | `Wayland voice input disconnected: ... reconnecting` and a permission dialog appears unexpectedly | GNOME closed Koe's input session. Koe reconnects on its own; approve the dialog. If it appears after every screen lock, tick "Remember This Selection". |
 | Log says `Wayland voice shortcut ready`, but pressing the key does nothing | Restart both portal services together, then Koe (see below). |
+| A `The desktop bound voice input to ...` warning, right Super opens the Activities overview, or a recording never stops | A modifier key is registered on its own (right Super was the default up to v0.20.0). In GNOME Settings → Keyboard → View and Customize Shortcuts, change the Koe key to F9 or another ordinary key. |
 | `Invalid state` or `Portal request didn't succeed with no information` | The GNOME back end crashed or is stale. Restart both portal services, then Koe. |
 | `Portal request was cancelled` / `gave up after ... reconnection attempts` | Koe stopped retrying to avoid repeated dialogs. Restart Koe. |
 
@@ -340,7 +345,7 @@ model = "qwen2.5:14b"
 
 [hotkey]
 mode = "push_to_talk"  # "push_to_talk" | "toggle"
-key = "Super_R"
+key = "F9"  # on GNOME Wayland, only used for the first registration
 
 [dictionaries]
 paths = ["dictionaries/default.toml"]

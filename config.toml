@@ -26,7 +26,7 @@ model = "qwen2.5:14b"
 
 [hotkey]
 mode = "push_to_talk"  # "push_to_talk" | "toggle"
-key = "Super_R"
+key = "F9"  # GNOME Wayland では最初の登録にだけ使う。あとで変えるときは GNOME の「設定」→「キーボード」で
 
 [input]
 method = "direct_type"

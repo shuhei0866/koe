@@ -9,7 +9,7 @@ permalink: /faq/
 
 Koe（声）は、Ubuntu で使える日本語のための AI 音声入力アプリです。キーを押しながら話すと、Whisper が文字に起こし、AI が書き言葉に整えて、いま使っているアプリに入力します。
 
-このページは Koe 0.18.0（2026年12月）の内容です。[English]({{ '/en/faq/' | relative_url }}) ｜ [README](https://github.com/shuhei0866/koe#readme) ｜ [ダウンロード](https://github.com/shuhei0866/koe/releases/latest)
+このページは Koe 0.20.1（2026年12月）の内容です。[English]({{ '/en/faq/' | relative_url }}) ｜ [README](https://github.com/shuhei0866/koe#readme) ｜ [ダウンロード](https://github.com/shuhei0866/koe/releases/latest)
 
 ## Koe とは
 
@@ -59,7 +59,7 @@ Koe はシステムの既定の入力デバイスで録音します。使うマ�
 
 ### どのアプリを使っていても、同じキーで録音を始められますか？
 
-始められます。Koe のショートカットはデスクトップ全体で効くので、どのウィンドウが前面にあっても同じキーで録音できます。既定のキーは右 Super です。押している間だけ録音する方式と、押すたびに開始・停止する方式を選べます。
+始められます。Koe のショートカットはデスクトップ全体で効くので、どのウィンドウが前面にあっても同じキーで録音できます。既定のキーは F9 です。GNOME の Wayland では、「設定」→「キーボード」→「ショートカットの表示とカスタマイズ」で変えられます。X11 では `koe settings` で変えられます。押している間だけ録音する方式と、押すたびに開始・停止する方式を選べます。
 
 ### 日本語や複数行の文章は、入力欄で崩れませんか？
 
@@ -157,7 +157,9 @@ systemctl --user restart xdg-desktop-portal-gnome xdg-desktop-portal
 systemctl --user restart koe
 ```
 
-`xdg-desktop-portal` だけを再起動すると、ショートカットの登録は成功するのにキーの押下が届かなくなるので、必ず2つまとめて再起動してください。症状ごとの対処は [README のトラブルシューティング](https://github.com/shuhei0866/koe#トラブルシューティングgnome-wayland)にあります。
+`xdg-desktop-portal` だけを再起動すると、ショートカットの登録は成功するのにキーの押下が届かなくなるので、必ず2つまとめて再起動してください。
+
+v0.20.0 までに入れて右 Super のまま使っている場合は、GNOME がそのキーをアクティビティ画面に使うので、録音が始まりません。GNOME の「設定」→「キーボード」→「ショートカットの表示とカスタマイズ」で、Koe のキーを F9 などに変えてください。症状ごとの対処は [README のトラブルシューティング](https://github.com/shuhei0866/koe#トラブルシューティングgnome-wayland)にあります。
 
 ## そのほか
 
