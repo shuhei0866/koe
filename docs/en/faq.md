@@ -1,5 +1,5 @@
 ---
-title: FAQ
+title: Koe FAQ — Voice Typing for Ubuntu on Wayland
 description: Answers about Koe, an open-source AI voice input app for Ubuntu — Wayland support, offline use, typing into terminals, LLM cleanup, languages, and installation.
 lang: en
 permalink: /en/faq/

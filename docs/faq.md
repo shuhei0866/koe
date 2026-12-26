@@ -1,5 +1,5 @@
 ---
-title: よくある質問
+title: Ubuntuの日本語音声入力 Koe — Wayland対応・よくある質問
 description: Ubuntu の日本語 AI 音声入力 Koe について、Wayland での動作、オフライン利用、ターミナルへの入力、句読点や用語の整形、インストール方法をまとめました。
 lang: ja
 permalink: /faq/
