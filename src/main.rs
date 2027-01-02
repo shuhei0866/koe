@@ -4,6 +4,7 @@ mod ai;
 mod audio;
 mod config;
 mod context;
+mod corrections;
 mod daemon;
 mod dbus;
 mod dictionary;

@@ -235,6 +235,8 @@ On Wayland, Koe itself cannot inspect the target window, so the extension detect
 
 To see the recording state on screen under Wayland, install the bundled GNOME Shell extension (GNOME Shell 50). It listens to Koe's D-Bus state signals and draws the overlay inside the Shell, so it never takes focus from the window you are dictating into. The extension also detects whether the focused app is a terminal, so Koe can pick the right paste shortcut.
 
+While you speak, a blue line near the bottom of the screen moves with your voice. The recognized words then land on it, and each word fixed by your dictionary or by what Koe has learned is flung off and replaced by the right one. Words learned just now are marked 覚えた ("learned"). Typing never waits for the animation. If you turn animations off in GNOME's accessibility settings, the overlay stays still.
+
 ```bash
 ./gnome-extension/install.sh
 ```

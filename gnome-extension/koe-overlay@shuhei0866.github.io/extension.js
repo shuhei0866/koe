@@ -1,9 +1,10 @@
 // Koe Recording Overlay
 //
 // Listens to the koe daemon's D-Bus signals (com.github.koe.Daemon) and shows:
-// 1. A small overlay at the top of the screen while dictating (Recording /
-//    Processing / Typing). It lives in the Shell's own UI layer and is not
-//    reactive, so it never takes keyboard focus from the target window.
+// 1. A line near the bottom of the screen while dictating, on which misheard
+//    words turn into the corrected ones (line.js). It lives in the Shell's own
+//    UI layer and is not reactive, so it never takes keyboard focus from the
+//    target window.
 // 2. A persistent top-bar pill with an elapsed timer while a meeting is being
 //    recorded (MeetingRecording), so long recordings stay clearly visible
 //    without covering meeting windows. Clicking it stops and saves the
@@ -17,47 +18,17 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {LineOverlay} from './line.js';
+
 const BUS_NAME = 'com.github.koe.Daemon';
 const OBJECT_PATH = '/com/github/koe/Daemon';
 const INTERFACE = 'com.github.koe.Daemon';
-
-// Keep in sync with src/ui/indicator.rs.
-const DOT_COUNT = 5;
-const DOT_BASE_RADIUS = 4;
-const DOT_MAX_RADIUS = 12;
-const DOT_SPACING = 24;
-const AREA_WIDTH = 168;
-const AREA_HEIGHT = 30;
-const FRAME_MS = 33;
-const FADEOUT_DELAY_MS = 2000;
-const FADEOUT_DURATION_MS = 600;
-const TOP_MARGIN = 12;
-// Live transcript: show only the end of long text so the overlay stays small.
-const TRANSCRIPT_MAX_CHARS = 90;
-
-const LABELS = {
-    Recording: 'Recording...',
-    Processing: 'Processing...',
-    Typing: 'Typing...',
-    Idle: 'Done',
-};
-
-function dotRadius(index, phase, level) {
-    const wave = Math.abs(Math.sin((phase + index * 0.8) * 2));
-    return DOT_BASE_RADIUS + (DOT_MAX_RADIUS - DOT_BASE_RADIUS) * wave * level;
-}
-
-function dotColor(index) {
-    const hue = 0.5 + index * 0.05;
-    return [0.2, 0.6 + hue * 0.3, 1.0];
-}
 
 function formatElapsed(totalSeconds) {
     const secs = Math.max(0, Math.floor(totalSeconds));
@@ -143,179 +114,9 @@ class MeetingIndicator {
     }
 }
 
-class KoeOverlay {
-    constructor() {
-        this._state = 'Idle';
-        this._level = 0;
-        this._phase = 0;
-        this._frameId = 0;
-        this._fadeDelayId = 0;
-
-        this.actor = new St.BoxLayout({
-            style_class: 'koe-overlay',
-            orientation: Clutter.Orientation.VERTICAL,
-            reactive: false,
-            can_focus: false,
-            track_hover: false,
-            visible: false,
-            opacity: 0,
-        });
-
-        this._label = new St.Label({
-            style_class: 'koe-overlay-label',
-            x_align: Clutter.ActorAlign.CENTER,
-        });
-        this.actor.add_child(this._label);
-
-        this._area = new St.DrawingArea({
-            width: AREA_WIDTH,
-            height: AREA_HEIGHT,
-            reactive: false,
-        });
-        this._area.connect('repaint', area => this._repaint(area));
-        this.actor.add_child(this._area);
-
-        this._transcript = new St.Label({
-            style_class: 'koe-overlay-transcript',
-            x_align: Clutter.ActorAlign.CENTER,
-            visible: false,
-        });
-        this._transcript.clutter_text.line_wrap = true;
-        this._transcript.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
-        this.actor.add_child(this._transcript);
-
-        Main.uiGroup.add_child(this.actor);
-    }
-
-    setState(state) {
-        this._state = state;
-        const text = LABELS[state];
-        if (text === undefined)
-            return;
-        this._label.text = text;
-        // A new recording starts with an empty transcript.
-        if (state === 'Recording')
-            this.setTranscript('');
-
-        if (state === 'Idle') {
-            this._level = 0;
-            this._scheduleFadeout();
-        } else {
-            this._show();
-        }
-    }
-
-    setTranscript(text) {
-        const chars = [...text];
-        const shown = chars.length > TRANSCRIPT_MAX_CHARS
-            ? `…${chars.slice(-TRANSCRIPT_MAX_CHARS).join('')}`
-            : text;
-        this._transcript.text = shown;
-        this._transcript.visible = shown.length > 0;
-        if (this.actor.visible)
-            this._reposition();
-    }
-
-    setLevel(level) {
-        this._level = Math.min(Math.max(level, 0), 1);
-    }
-
-    hideNow() {
-        this._clearFadeDelay();
-        this._stopFrames();
-        this.actor.remove_all_transitions();
-        this.actor.opacity = 0;
-        this.actor.hide();
-    }
-
-    destroy() {
-        this.hideNow();
-        this.actor.destroy();
-        this.actor = null;
-    }
-
-    _show() {
-        this._clearFadeDelay();
-        this.actor.remove_all_transitions();
-        this._reposition();
-        this.actor.show();
-        this.actor.opacity = 255;
-        Main.uiGroup.set_child_above_sibling(this.actor, null);
-        this._startFrames();
-    }
-
-    _reposition() {
-        const monitor = Main.layoutManager.currentMonitor ?? Main.layoutManager.primaryMonitor;
-        if (!monitor)
-            return;
-        const [, natWidth] = this.actor.get_preferred_width(-1);
-        const panelHeight = Main.panel?.height ?? 0;
-        const x = monitor.x + Math.floor((monitor.width - natWidth) / 2);
-        const y = monitor.y + panelHeight + TOP_MARGIN;
-        this.actor.set_position(x, y);
-    }
-
-    _scheduleFadeout() {
-        if (!this.actor.visible)
-            return;
-        this._clearFadeDelay();
-        this._fadeDelayId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FADEOUT_DELAY_MS, () => {
-            this._fadeDelayId = 0;
-            this.actor.ease({
-                opacity: 0,
-                duration: FADEOUT_DURATION_MS,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                onComplete: () => {
-                    if (this._state === 'Idle')
-                        this.hideNow();
-                },
-            });
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
-    _clearFadeDelay() {
-        if (this._fadeDelayId) {
-            GLib.source_remove(this._fadeDelayId);
-            this._fadeDelayId = 0;
-        }
-    }
-
-    _startFrames() {
-        if (this._frameId)
-            return;
-        this._frameId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FRAME_MS, () => {
-            this._phase = (this._phase + 0.1) % (Math.PI * 20);
-            this._area.queue_repaint();
-            return GLib.SOURCE_CONTINUE;
-        });
-    }
-
-    _stopFrames() {
-        if (this._frameId) {
-            GLib.source_remove(this._frameId);
-            this._frameId = 0;
-        }
-    }
-
-    _repaint(area) {
-        const cr = area.get_context();
-        const [width, height] = area.get_surface_size();
-        const startX = width / 2 - ((DOT_COUNT - 1) * DOT_SPACING) / 2;
-        const y = height / 2;
-        for (let i = 0; i < DOT_COUNT; i++) {
-            const [r, g, b] = dotColor(i);
-            cr.setSourceRGBA(r, g, b, 1);
-            cr.arc(startX + i * DOT_SPACING, y, dotRadius(i, this._phase, this._level), 0, 2 * Math.PI);
-            cr.fill();
-        }
-        cr.$dispose();
-    }
-}
-
 export default class KoeOverlayExtension extends Extension {
     enable() {
-        this._overlay = new KoeOverlay();
+        this._overlay = new LineOverlay(() => this._findCaret());
         this._meetingIndicator = new MeetingIndicator(() => this._stopMeeting());
         this._cancellable = new Gio.Cancellable();
         this._lastSentClass = null;
@@ -335,10 +136,17 @@ export default class KoeOverlayExtension extends Extension {
                     this._applyState(state);
                 } else if (signal === 'AudioLevel') {
                     const [level] = params.deepUnpack();
-                    this._overlay.setLevel(level);
+                    this._overlay.level(level);
                 } else if (signal === 'LiveTranscript') {
                     const [text] = params.deepUnpack();
-                    this._overlay.setTranscript(text);
+                    this._overlay.live(text);
+                } else if (signal === 'Heard') {
+                    const [text] = params.deepUnpack();
+                    this._overlay.heard(text);
+                } else if (signal === 'Corrected') {
+                    const [segments] = params.deepUnpack();
+                    this._overlay.finish(segments.map(
+                        ([text, heard, learned]) => ({text, heard, learned})));
                 }
             });
 
@@ -359,6 +167,17 @@ export default class KoeOverlayExtension extends Extension {
                 this._meetingIndicator?.hide();
             });
 
+        // Where the text cursor is, from apps that tell their input method.
+        this._caret = null;
+        this._caretId = Main.inputMethod.connect('cursor-location-changed',
+            (_method, rect) => {
+                this._caret = {
+                    window: global.display.focus_window,
+                    x: rect.origin.x + rect.size.width / 2,
+                    y: rect.origin.y + rect.size.height / 2,
+                };
+            });
+
         this._focusId = global.display.connect('notify::focus-window',
             () => {
                 this._retryCount = 0;
@@ -374,8 +193,33 @@ export default class KoeOverlayExtension extends Extension {
             this._meetingIndicator?.show(elapsedSec);
         } else {
             this._meetingIndicator?.hide();
-            this._overlay?.setState(state);
+            switch (state) {
+            case 'Recording':
+                this._overlay?.recording();
+                break;
+            case 'Processing':
+                this._overlay?.processing();
+                break;
+            case 'Typing':
+                // `Corrected` comes first when a word was corrected.
+                this._overlay?.finish(null);
+                break;
+            case 'Idle':
+                this._overlay?.cancel();
+                break;
+            }
         }
+    }
+
+    _findCaret() {
+        const caret = this._caret;
+        const window = global.display.focus_window;
+        if (!caret || !window || caret.window !== window)
+            return null;
+        const frame = window.get_frame_rect();
+        const inside = caret.x >= frame.x && caret.x <= frame.x + frame.width &&
+            caret.y >= frame.y && caret.y <= frame.y + frame.height;
+        return inside ? caret : null;
     }
 
     // Signals only report changes, so if the extension is enabled (or the
@@ -498,6 +342,11 @@ export default class KoeOverlayExtension extends Extension {
             global.display.disconnect(this._focusId);
             this._focusId = 0;
         }
+        if (this._caretId) {
+            Main.inputMethod.disconnect(this._caretId);
+            this._caretId = 0;
+        }
+        this._caret = null;
         if (this._retryId) {
             GLib.source_remove(this._retryId);
             this._retryId = 0;

@@ -13,4 +13,10 @@ ignore = [
     "RUSTSEC-2026-0370", # zvariant
     "RUSTSEC-2026-0371", # zbus_names
     "RUSTSEC-2026-0372", # zvariant_derive
+    # eventsource-stream 0.2.3: 応答の先頭に UTF-8 の BOM があると panic する。修正版はまだない
+    # （2027-01-02 時点。上流の修正案 https://github.com/jpopesculian/eventsource-stream/pull/10 ）。
+    # koe は src/ai/chatgpt/api.rs で、BOM を取り除いてから渡しているので影響を受けない
+    # （分割して届く場合も src/ai/chatgpt/tests.rs で確かめている）。
+    # こちらは脆弱性の勧告で、外すと CI が失敗する。修正版が出たら更新して、ここを消す。
+    "RUSTSEC-2026-0733",
 ]

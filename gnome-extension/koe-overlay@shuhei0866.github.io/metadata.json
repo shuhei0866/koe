@@ -1,8 +1,8 @@
 {
   "uuid": "koe-overlay@shuhei0866.github.io",
   "name": "Koe Recording Overlay",
-  "description": "Shows Koe's recording/processing state as a non-focusable overlay on GNOME Wayland.",
+  "description": "Shows Koe's dictation on GNOME Wayland, with misheard words turning into the corrected ones, without taking focus.",
   "shell-version": ["50"],
   "url": "https://github.com/shuhei0866/koe",
-  "version-name": "0.18.0"
+  "version-name": "0.22.0-beta.1"
 }

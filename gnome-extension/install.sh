@@ -8,7 +8,7 @@ SRC="$(cd "$(dirname "$0")" && pwd)/$UUID"
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$UUID"
 
 mkdir -p "$DEST"
-cp "$SRC"/metadata.json "$SRC"/extension.js "$SRC"/stylesheet.css "$DEST"/
+cp "$SRC"/metadata.json "$SRC"/*.js "$SRC"/stylesheet.css "$DEST"/
 echo "Installed to $DEST"
 
 # Add to enabled-extensions so it starts with the next Shell session.
