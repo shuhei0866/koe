@@ -132,6 +132,20 @@ impl KoeDaemon {
     /// until the recording stops, and the final text is what gets typed.
     #[zbus(signal)]
     async fn live_transcript(emitter: &SignalEmitter<'_>, text: &str) -> zbus::Result<()>;
+
+    /// The final recognized text, before corrections. Sent while `Processing`.
+    #[zbus(signal)]
+    async fn heard(emitter: &SignalEmitter<'_>, text: &str) -> zbus::Result<()>;
+
+    /// The text about to be typed, in order, as (text, heard, learned). `heard`
+    /// is what was misheard for a corrected word, and empty for other text;
+    /// `learned` marks a correction that is new. Sent just before `Typing`, and
+    /// only when a word was corrected. Display only.
+    #[zbus(signal)]
+    async fn corrected(
+        emitter: &SignalEmitter<'_>,
+        segments: Vec<(&str, &str, bool)>,
+    ) -> zbus::Result<()>;
 }
 
 /// Emitter handle for sending D-Bus signals from the daemon.
@@ -470,6 +484,34 @@ impl DbusEmitter {
         {
             let ctxt = iface_ref.signal_emitter();
             let _ = KoeDaemon::live_transcript(ctxt, text).await;
+        }
+    }
+
+    /// Emit a `Heard` signal with the recognized text, before corrections.
+    pub async fn emit_heard(&self, text: &str) {
+        let object_server = self.connection.object_server();
+        if let Ok(iface_ref) = object_server
+            .interface::<_, KoeDaemon>("/com/github/koe/Daemon")
+            .await
+        {
+            let ctxt = iface_ref.signal_emitter();
+            let _ = KoeDaemon::heard(ctxt, text).await;
+        }
+    }
+
+    /// Emit a `Corrected` signal with the final text, split at its corrected words.
+    pub async fn emit_corrected(&self, segments: &[crate::corrections::Segment]) {
+        let segments = segments
+            .iter()
+            .map(|s| (s.text.as_str(), s.heard.as_deref().unwrap_or(""), s.learned))
+            .collect();
+        let object_server = self.connection.object_server();
+        if let Ok(iface_ref) = object_server
+            .interface::<_, KoeDaemon>("/com/github/koe/Daemon")
+            .await
+        {
+            let ctxt = iface_ref.signal_emitter();
+            let _ = KoeDaemon::corrected(ctxt, segments).await;
         }
     }
 }

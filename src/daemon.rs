@@ -5,8 +5,8 @@ use tokio::task::JoinHandle;
 
 use crate::ipc;
 use crate::{
-    ai, audio, config, context, dbus, dictionary, history::History, hotkey, input, meeting, memory,
-    recognition, sound, vad,
+    ai, audio, config, context, corrections, dbus, dictionary, history::History, hotkey, input,
+    meeting, memory, recognition, sound, vad,
 };
 use std::sync::Arc;
 
@@ -369,6 +369,32 @@ pub(crate) async fn format_transcript(
 }
 
 impl FinalTranscript {
+    /// The text split at its corrected words, or None when there are none.
+    /// Call this before the learnings are added to `memory`; `remembers` tells
+    /// whether they will be.
+    fn corrections(
+        &self,
+        raw: &str,
+        dictionary: &dictionary::Dictionary,
+        memory: &memory::Memory,
+        remembers: bool,
+    ) -> Option<Vec<corrections::Segment>> {
+        let known = dictionary
+            .terms
+            .iter()
+            .chain(&memory.terms)
+            .map(|(from, to)| (from.as_str(), to.as_str()));
+        let learned = self.learnings.iter().filter_map(|learning| match learning {
+            ai::Learning::Term { from, to } => Some((from.as_str(), to.as_str())),
+            ai::Learning::Context { .. } => None,
+        });
+        if remembers {
+            corrections::find(raw, &self.text, known, learned)
+        } else {
+            corrections::find(raw, &self.text, known.chain(learned), [])
+        }
+    }
+
     pub(crate) async fn paste(
         &self,
         window: Option<&str>,
@@ -1196,6 +1222,9 @@ pub async fn run_daemon(mut config: config::Config, cli_no_context: bool) -> Res
                                     if !use_chatgpt {
                                         tracing::info!("Raw transcription: {}", raw_text);
                                     }
+                                    if let Some(emitter) = &dbus_emitter {
+                                        emitter.emit_heard(&raw_text).await;
+                                    }
 
                                     let memory_context = if use_chatgpt {
                                         String::new()
@@ -1240,6 +1269,12 @@ pub async fn run_daemon(mut config: config::Config, cli_no_context: bool) -> Res
                                             result.learnings.len()
                                         );
                                     }
+                                    let corrections = result.corrections(
+                                        &raw_text,
+                                        &dictionary,
+                                        &mem,
+                                        config.memory.enabled,
+                                    );
                                     if config.memory.enabled && !result.learnings.is_empty() {
                                         for learning in &result.learnings {
                                             match learning {
@@ -1279,6 +1314,11 @@ pub async fn run_daemon(mut config: config::Config, cli_no_context: bool) -> Res
                                         }
                                     }
 
+                                    if let (Some(emitter), Some(segments)) =
+                                        (&dbus_emitter, &corrections)
+                                    {
+                                        emitter.emit_corrected(segments).await;
+                                    }
                                     state = AppState::Typing;
                                     notify_state_change(
                                         &state,
@@ -1480,6 +1520,50 @@ mod tests {
         .await;
         assert_eq!(result.text, "Ubuntuで話しています");
         assert!(result.fallback.is_some());
+    }
+
+    #[test]
+    fn only_words_that_will_be_remembered_are_marked_as_learned() {
+        let mut dictionary = dictionary::Dictionary::load(&[] as &[&str], u64::MAX).unwrap();
+        dictionary
+            .terms
+            .insert("ウブンツ".to_string(), "Ubuntu".to_string());
+        let mut memory = memory::Memory::default();
+        memory
+            .terms
+            .insert("ラスト".to_string(), "Rust".to_string());
+        let result = FinalTranscript {
+            text: "Ubuntu で Rust と Tauri を使う。".to_string(),
+            learnings: vec![ai::Learning::Term {
+                from: "タウリ".to_string(),
+                to: "Tauri".to_string(),
+            }],
+            fallback: None,
+        };
+        let learned = |remembers| {
+            result
+                .corrections(
+                    "ウブンツでラストとタウリを使う",
+                    &dictionary,
+                    &memory,
+                    remembers,
+                )
+                .unwrap()
+                .into_iter()
+                .filter(|segment| segment.heard.is_some())
+                .map(|segment| (segment.text, segment.learned))
+                .collect::<Vec<_>>()
+        };
+        let word = |text: &str, learned| (text.to_string(), learned);
+        assert_eq!(
+            learned(true),
+            [
+                word("Ubuntu", false),
+                word("Rust", false),
+                word("Tauri", true)
+            ]
+        );
+        assert!(learned(false).iter().all(|(_, learned)| !learned));
     }
 
     #[test]
